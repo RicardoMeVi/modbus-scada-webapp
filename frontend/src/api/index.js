@@ -20,6 +20,19 @@ export function escribirValor(dispositivoId, registroId, valor) {
   return api.post(`/api/dispositivos/${dispositivoId}/registros/${registroId}/valor`, { valor });
 }
 
+// EXPERIMENTAL, a pedido: flujo real de dos pasos para Fecha/Hora, calcado
+// del switch físico "Modificar"/"Guardar" de la UTD real -- modificarFechaHora
+// entra en modo edición (sin escribir nada todavía, desbloquea los campos
+// en la UI) y guardarFechaHora escribe todo junto y sale del modo edición.
+// `campos`: [{ registroId, valor }].
+export function modificarFechaHora(dispositivoId) {
+  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/modificar`);
+}
+
+export function guardarFechaHora(dispositivoId, campos) {
+  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/guardar`, { campos });
+}
+
 // Datos de identificación del sitio (NSM, NSUE, NSUT, RFC, Unidad de
 // verificación, Contraseña UTD, coordenadas). Todo o nada: el backend solo
 // persiste si el equipo real confirmó la escritura -- si no, esto tira (el
@@ -34,10 +47,26 @@ export function actualizarSms(dispositivoId, datos) {
   return api.put(`/api/dispositivos/${dispositivoId}/sms`, datos);
 }
 
+// Dispara un envío de SMS real y ahora (Coil EnvioSMS + registro de tipo
+// de mensaje) -- distinto de actualizarSms de arriba, que guarda la
+// configuración. No hay nada que persistir acá, solo escrituras al
+// equipo. `tipoMensaje`: 1 (UV) o 3 (Prueba).
+export function enviarSms(dispositivoId, tipoMensaje) {
+  return api.post(`/api/dispositivos/${dispositivoId}/sms/enviar`, { tipoMensaje });
+}
+
 // Configuración de FTP (IP servidor, usuario, contraseña, carpeta,
 // hora/minuto de envío automático, tipo de mensaje). Mismo todo-o-nada.
 export function actualizarFtp(dispositivoId, datos) {
   return api.put(`/api/dispositivos/${dispositivoId}/ftp`, datos);
+}
+
+// Dispara un envío de FTP real y ahora (Coil EnvioFTP + registro de tipo
+// de mensaje) -- distinto de actualizarFtp de arriba, que guarda la
+// configuración. No hay nada que persistir acá, solo escrituras al
+// equipo. `tipoMensaje`: 1 (UV) o 3 (Prueba).
+export function enviarFtp(dispositivoId, tipoMensaje) {
+  return api.post(`/api/dispositivos/${dispositivoId}/ftp/enviar`, { tipoMensaje });
 }
 
 // Estado de alarmas (registro 15 bits 0-4 + registro 29 bit 0 del equipo

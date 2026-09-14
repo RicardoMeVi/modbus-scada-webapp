@@ -13,6 +13,29 @@
 > no relacionados), y confirma que el handshake de control de escritura de
 > la sección 4 sí hace falta en la práctica.
 >
+> **Versión 5** — se eliminó por completo la infraestructura de
+> Mock/Postgres: el único despliegue vigente es el ejecutable de campo
+> (Tauri + SQLite). Se corrigió un bug de
+> lectura de la IP de FTP (registro corrupto 442 + validación de formato
+> demasiado estricta -- la validación de IP se eliminó) y un falso "no se
+> pudo guardar" en campos de texto largos (comparaba contra el valor sin
+> truncar). Las escrituras de texto de FTP pasaron a ser de largo
+> dinámico (solo se escribe `texto+terminador`, nunca el bloque completo)
+> para no volver a pisar el campo vecino -- de paso destapó y corrigió un
+> bug real de superposición entre Contraseña y Carpeta de FTP (sección
+> 3.3). El envío real de SMS/FTP (botón "Enviar") quedó confirmado
+> funcionando con hardware real (sección 3.3/3.4). Se probó y se
+> **revirtió** un rediseño grande (auto-guardado por campo + candado de
+> escritura por sesión) porque el usuario prefirió el flujo original con
+> botón "Guardar" explícito -- ver sección 4. Fecha/Hora pasó a un flujo
+> de dos pasos Modificar→Guardar calcado del equipo físico (sección 3.1),
+> con un hallazgo importante: el offset -1 que aplica a Datos del
+> sitio/SMS/FTP **también aplica a Día/Mes/Año/Hora**, pero no de forma
+> consistente a Minutos/Segundos (misterio sin resolver, ver 3.1). El
+> problema de fondo de Fecha/Hora (el PLC revierte el valor solo, en
+> 1-2s) sigue sin resolverse desde este lado -- ya escalado al equipo de
+> firmware de la UTD.
+>
 > **Estado actual:** el sistema descrito acá ya está implementado y
 > compila/corre (ver `EJECUTABLE-CAMPO.md` para el ejecutable de campo).
 > Las secciones 12 y 13 de abajo describían el plan *antes* de programar
@@ -133,27 +156,53 @@ fila de la tabla -- es decir, **la columna "RW" es la dirección Modbus
 real a usar, no la columna "Dirección Modbus"** (que en realidad está en
 numeración 1-based/PLC-style, no en la numeración base-0 del PDU).
 
-**Ojo, esto NO aplica parejo a todo el mapa:** Fecha/Hora (3.1) y
-Medidores (3.6) sí se confirmaron correctos **tal cual** los documenta el
-manual (sin este ajuste) -- probado con hardware real, fecha/hora
-coincidiendo con la fecha real del día. El offset -1 confirmado aplica
-solo a **Datos del sitio, SMS y FTP** (3.2, 3.3, 3.4) -- ya reflejado en
-`SiteRegisterMap.cs` y en las tablas de abajo. Alarmas (3.5) no se
-retesteo todavía con este hallazgo -- ver `PENDIENTES_INSTALACION.md`.
+**Ojo, esto NO aplica parejo a todo el mapa:** Medidores (3.6) se
+confirmaron correctos **tal cual** los documenta el manual (sin este
+ajuste) -- probado con hardware real. Fecha/Hora (3.1) es un caso mixto,
+actualizado en la versión 5 de este documento: Día/Mes/Año/Hora **sí**
+llevan el ajuste -1 (igual que Datos del sitio/SMS/FTP), pero Minutos y
+Segundos **no** -- ver el detalle y el misterio sin resolver en 3.1. El
+offset -1 confirmado aplica de lleno a **Datos del sitio, SMS y FTP**
+(3.2, 3.3, 3.4) -- ya reflejado en `SiteRegisterMap.cs` y en las tablas de
+abajo. Alarmas (3.5) no se retesteo todavía con este hallazgo -- ver
+`PENDIENTES_INSTALACION.md`.
 
 ### 3.1 Fecha y hora
-**Estas direcciones NO llevan el ajuste -1** -- confirmadas correctas tal
-cual con hardware real (se leyó la fecha/hora real del día en estas
-direcciones exactas, sin ajuste).
+**ACTUALIZADO en la versión 5 -- corrige lo que decían versiones
+anteriores de este documento.** Las direcciones reales, confirmadas con
+hardware (el usuario comparó en vivo la lectura de la app contra la
+pantalla física de la UTD), son un bloque consecutivo con el mismo ajuste
+**-1** que Datos del sitio/SMS/FTP -- salvo dos campos que no siguen ese
+patrón, ver el "misterio sin resolver" más abajo:
 
-| Variable | Dir. Modbus | Dir. HMI UTD | Tipo | Observación |
-|---|---|---|---|---|
-| Día | 700 | LW10003 | 16 bits | Registro interno del sistema |
-| Mes | 701 | LW10004 | 16 bits | Registro interno del sistema |
-| Año | 702 | LW10005 | 16 bits | Registro interno del sistema |
-| Hora | 703 | LW10002 | 16 bits | Registro interno del sistema |
-| Minutos | 705 | LW10001 | 16 bits | Registro interno del sistema |
-| Segundos | 707 | LW10000 | 16 bits | Registro interno del sistema |
+| Variable | Dir. Modbus (real, confirmada) | Dir. cruda proyecto Kinco (con -1 aplicado) | Tipo |
+|---|---|---|---|
+| Día | 699 | 699 | 16 bits |
+| Mes | 700 | 700 | 16 bits |
+| Año | 701 | 701 | 16 bits |
+| Hora | 702 | 702 | 16 bits |
+| Minutos | **703** | 704 (predicho por -1, INCORRECTO) | 16 bits |
+| Segundos | **704** | 706 (predicho por -1, INCORRECTO) | 16 bits |
+
+Implementado en `backend/ModbusScada.Api/Services/FechaHoraRegistros.cs`
+(`Mapa`), que se auto-aplica en cada arranque vía
+`FechaHoraRegistros.AsegurarDirecciones` (no hace falta migración manual
+si esta tabla cambia).
+
+**Misterio sin resolver -- Minutos/Segundos no siguen el ajuste -1.**
+El proyecto Kinco real de la UTD (pantalla "21:Fecha Hora", componentes
+NI6-NI11) muestra direcciones crudas 700/701/702/703/705/707 para
+Día/Mes/Año/Hora/Minutos/Segundos. Aplicando el mismo -1 confirmado para
+el resto del mapa, eso predice Minutos=704/Segundos=706 -- se probó ese
+cambio y **el usuario confirmó que la lectura empeoró** (antes sí leía
+bien, comparando en vivo contra la pantalla física). Se revirtió a los
+valores empíricamente correctos (703/704). Día/Mes/Año/Hora sí coinciden
+con la predicción del -1, así que no es que el ajuste esté mal en
+general -- solo estos dos widgets del proyecto Kinco no siguen el mismo
+patrón que el resto, por una razón todavía no identificada. Hasta
+entender esa diferencia, confiar en el valor validado con hardware real
+por sobre el derivado del proyecto Kinco (documentado también como
+comentario en `FechaHoraRegistros.cs`).
 
 **Confirmado con hardware real: este registro es una foto fija, no un
 reloj en vivo.** La UTD no lo actualiza sola con el paso del tiempo -- solo
@@ -167,6 +216,31 @@ minutos (`CiclosPorSincronizarReloj`) para que no se desfase demasiado,
 imitando el mismo gesto manual del Interrogador -- ver comentario en el
 código para el porqué de ese intervalo (no pisar ediciones manuales
 recientes del usuario).
+
+**Flujo de edición de dos pasos (Modificar → Guardar) -- calcado del
+equipo físico.** El técnico en la UTD real primero aprieta "Modificar"
+(desbloquea los campos), edita, y el mismo botón cambia a "Guardar"
+(confirma). Se replicó igual en `FichaFechaHora.jsx`: "Modificar" llama a
+`POST /fecha-hora/modificar` (`RealModbusWriter.EntrarModoEdicionFechaHoraAsync`,
+solo toma el candado de escritura del registro 26, sección 4); una vez
+desbloqueados los campos, "Guardar" llama a `POST /fecha-hora/guardar`
+(`GuardarFechaHoraAsync`), que dispara un pulso **fresco** (0→1) del Coil
+11 (`CoilModificarFechaHora`) justo antes de escribir los campos editados.
+
+El pulso fresco fue necesario porque el PLC reacciona al **flanco de
+subida** del Coil 11, no a que esté "prendido" en general -- un intento
+anterior que prendía el Coil apenas se apretaba "Modificar" (mucho antes
+de escribir) no producía ningún cambio visible, ni un instante, en
+hardware real. Con el pulso pegado a la escritura, el cambio **sí** se ve
+en la UTD física -- pero **solo un instante, y se revierte solo en 1-2s**.
+Esto confirma que el mecanismo de escritura en sí funciona bien; lo que
+queda sin resolver es que **el PLC pisa estos registros con su reloj real
+en cada ciclo de escaneo** (mismo síntoma ya descrito arriba sobre la
+"foto fija"), y eso no es algo que se pueda corregir desde este lado --
+ya está comunicado al equipo de firmware de la UTD. El código del PLC
+compartido hasta ahora (`MT-151.h`, ver más abajo) no muestra explícitamente
+esa lógica; queda pendiente revisar el resto del programa si el usuario
+consigue compartirlo.
 
 ### 3.2 Datos del sitio
 La columna "Dir. Modbus" ya trae el ajuste -1 aplicado (ver nota de offset
@@ -241,20 +315,44 @@ ASCII por registro de 16 bits. Respetar esta particularidad tal como está
 documentada, no asumir el estándar genérico.
 
 ### 3.3 FTP
-Mismo ajuste -1 que 3.2. `kID2`/`EnvioFTP` no están implementados en
-`SiteRegisterMap.cs` -- si se llegan a necesitar, aplicarles el mismo -1
-antes de usarlos (sin confirmar con hardware todavía, por analogía).
+Mismo ajuste -1 que 3.2.
 
 | Variable | Dir. Modbus (real, -1) | Dir. Modbus (manual original) | Tipo | Observación |
 |---|---|---|---|---|
-| IP Servidor | 430 | 431 | String 13 car. | 1 carácter por registro |
-| Usuario | 148 | 149 | String 17 car. | 1 carácter por registro |
-| Contraseña | 183 | 184 | String 17 car. | 1 carácter por registro |
-| Carpeta de almacenamiento | 198 | 199 | String 17 car. | 1 carácter por registro |
+| IP Servidor | 430 | 431 | String, hasta 40 car. | 1 carácter por registro, largo dinámico (ver nota abajo). Sin validación de formato -- acepta cualquier texto |
+| Usuario | 148 | 149 | String, hasta 35 car. | 1 carácter por registro, largo dinámico |
+| Contraseña | 183 | 184 | String, hasta 15 car. | 1 carácter por registro, largo dinámico |
+| Carpeta de almacenamiento | 198 | 199 | String, hasta 40 car. | 1 carácter por registro, largo dinámico |
 | Hora envío automático | 238 | 239 | 16 bits | Manual dice "String 11 car." -- error de documentación, ver nota abajo |
 | Minuto envío automático | 239 | 240 | 16 bits | Manual dice "String 15 car." -- mismo error |
-| kID2 (sin implementar) | 24* | 25 | 16 bits | *sin confirmar |
-| EnvioFTP (sin implementar) | 27* | 28 | Bit | *sin confirmar |
+| RegistroFtpTipoMensaje | 24 | 25 | 16 bits | **CONFIRMADO** con captura del proyecto Kinco (componente Numérico, PLC0:4X:25, Min=1/Max=3) -- 1=UV, 3=Prueba |
+| CoilEnvioFtp | 27 | 28 | Bit | **CONFIRMADO** con captura del proyecto Kinco (`BL6`, PLC0:0X:28) y con hardware real -- el botón "Enviar" de la pantalla FTP ya funciona de punta a punta |
+
+**IP del servidor -- ya NO se valida formato.** Antes había una validación
+de regex tipo IPv4 (`Ipv4Regex` en `SiteRegisterMap.cs`) que rechazaba
+cualquier valor que no pareciera una IP bien formada -- pero eso rompía la
+lectura de cambios hechos directo en el equipo físico (un registro
+corrupto, el 442, se sumaba siempre al final de una IP corta y la
+invalidaba). Se eliminó la validación por completo: el campo acepta
+cualquier texto, igual que lo que el equipo puede llegar a tener guardado.
+
+**Envío real de FTP -- CONFIRMADO con hardware real.** El botón "Enviar"
+de la pantalla FTP dispara `POST /api/dispositivos/{id}/ftp/enviar`
+(`DispararEnvioFtpAsync`), que escribe primero `RegistroFtpTipoMensaje`
+y recién después pulsa `CoilEnvioFtp` (true → 300ms → false) -- el orden
+importa: escribir el tipo de mensaje después del pulso hacía que el
+equipo lo ignorara en pruebas anteriores.
+
+**Escritura de largo dinámico -- corrige un bug real de superposición.**
+Antes, guardar un campo de texto siempre escribía el bloque completo
+declarado (rellenando con ceros hasta el largo máximo), lo que hacía que
+Contraseña (dirección 183, largo 17 → ocupaba 183-199) se superpusiera
+con Carpeta (dirección 198, largo 17 → ocupaba 198-214) en las
+posiciones 198 y 199. Ahora `EscribirCampoAsync` solo escribe
+`min(texto.Length + 1, LongitudRegistros)` registros (el texto más un
+terminador, o el bloque completo sin terminador si el texto llega al
+techo) -- nunca más de lo necesario, así que dos campos vecinos con
+valores normales ya no se pisan sin importar cuánto midan.
 
 **Hora/Minuto envío automático -- CORRECCIÓN confirmada con hardware
 real:** el manual dice "String 11 car."/"String 15 car." para estos dos
@@ -269,24 +367,28 @@ paso 11 registros completos, incluido el del minuto (239) -- por eso el
 minuto nunca se leía bien. Corregido a `TipoRegistroSitio.UInt16` para
 ambos; la dirección (238/239) ya estaba bien, no hacía falta tocarla.
 
-**Riesgo similar sin confirmar todavía -- Contraseña/Carpeta de FTP:**
-Contraseña (183, largo 17) ocupa 183-199, y Carpeta (198, largo 17) ocupa
-198-214 -- se superponen en 198 y 199. En la práctica puede no notarse si
-ambos valores son más cortos que el máximo declarado, pero es el mismo
-patrón de bug que Hora/Minuto. Pendiente de probar con valores largos
-reales antes de tocar el código a ciegas.
-
 ### 3.4 SMS
-Mismo ajuste -1 que 3.2. `kID`/`EnvioSMS` no están implementados, mismo
-caveat que arriba.
+Mismo ajuste -1 que 3.2.
 
 | Variable | Dir. Modbus (real, -1) | Dir. Modbus (manual original) | Tipo | Observación |
 |---|---|---|---|---|
 | Número de teléfono | 121 | 122 | String 10 car. | 1 carácter por registro |
 | Hora envío automático | 131 | 132 | 16 bits | |
 | Minuto envío automático | 132 | 133 | 16 bits | |
-| kID (sin implementar) | 23* | 24 | 16 bits | *sin confirmar |
-| EnvioSMS (sin implementar) | 25* | 26 | Bit | *sin confirmar |
+| RegistroSmsTipoMensaje | 23 | 24 | 16 bits | Implementado por analogía con FTP (mismo desplazamiento relativo) -- no tiene captura propia del proyecto Kinco confirmándolo, pero comparte el mismo código de envío (`DispararEnvioAsync`) ya probado con FTP |
+| CoilEnvioSms | 25 | 26 | Bit | Mismo caveat de arriba -- por analogía, código compartido con FTP |
+
+**Envío real de SMS:** el botón "Enviar" de la pantalla SMS ya llama a
+`POST /api/dispositivos/{id}/sms/enviar` (`DispararEnvioSmsAsync`, mismo
+mecanismo que FTP) en vez de la simulación (`setTimeout`) que había antes.
+A diferencia de FTP, esta ruta todavía no se probó a fondo con hardware
+real de forma independiente -- ver `PENDIENTES_INSTALACION.md`.
+
+**Pantalla SMS -- le faltaba el botón "Guardar":** Número de
+teléfono/Hora/Minuto de envío nunca se podían guardar porque la pantalla
+no tenía ningún botón de submit para esos campos (el envío real y el
+guardado de configuración son dos acciones distintas). Corregido -- ver
+`FichaSms.jsx`.
 
 ### 3.5 Alarmas
 **Direcciones sin re-testear con el hallazgo del offset -1** -- a
@@ -391,6 +493,23 @@ replica ese mismo gate de acceso a la app, sin relación directa con el
 registro 26 de arriba (ese PIN es de acceso a la app; el registro 26 es
 del protocolo Modbus -- capas distintas, no confundir una con otra).
 
+**Experimento descartado -- dejar el registro 26 "fijo en 1".** Se probó
+dejar el candado tomado de forma permanente (en vez de tomar/devolver en
+cada guardado) para reducir el toggleo, junto con un rediseño más grande
+de auto-guardado por campo (sin botón "Guardar" explícito) en Datos del
+sitio/FTP. El usuario pidió revertir todo ese cambio explícitamente
+("Regresa el botón de guardar a como estaba, anula lo de la escritura y
+guardado automático") -- se volvió al flujo original: candado tomado y
+devuelto por cada guardado puntual, con botón "Guardar" gating el envío
+del formulario en las tres pantallas (Datos del sitio, FTP, SMS).
+
+**Fecha/Hora usa un flujo distinto, no el de `EscribirCamposAsync` de
+arriba.** Es una sesión real de dos pasos (Modificar toma el candado,
+Guardar lo devuelve al terminar) en vez de un solo guardado atómico --
+necesario para calcar el comportamiento físico real del equipo (ver
+sección 3.1 para el detalle completo, incluido el pulso de Coil 11 y el
+problema de fondo que sigue sin resolverse).
+
 ## 5. Referencia visual para el Front (React) — estructura a replicar
 
 Confirmado con el manual: la estructura de navegación del HMI Kinco
@@ -420,7 +539,7 @@ sección, no todas a la vez.
 | Backend | **.NET (ASP.NET Core)** | Elegido por escalabilidad empresarial |
 | Comunicación Modbus | **NModbus** | Modbus RTU sobre RS-485 (ver parámetros exactos en sección 2) |
 | Tiempo real Front↔Back | **SignalR** | Preferido sobre WebSockets crudos: reconexión automática, fallback, grupos |
-| Base de datos | **PostgreSQL o SQL Server** | Vía Entity Framework Core |
+| Base de datos | **SQLite** | Vía Entity Framework Core. Se evaluaron Postgres/SQL Server para un despliegue en la nube, pero esa vía se descartó del todo en la versión 5 -- único despliegue vigente es el ejecutable de campo local (ver `EJECUTABLE-CAMPO.md`), así que SQLite es la única base soportada hoy |
 | Polling de dispositivos | **BackgroundService (.NET)** | Lee la UTD periódicamente; maneja el handshake de escritura (sección 4) |
 
 ### Por qué esta arquitectura (importante para no repetir el error)
@@ -643,15 +762,27 @@ actualiza ahí, no acá, para no tener dos fuentes divergiendo con el
 tiempo):
 
 1. **Hecho** -- la UTD real responde, conectada directo (sin Mobicon).
-   Handshake de control confirmado necesario y resuelto manualmente
+   Handshake de control confirmado necesario y resuelto automáticamente
    (sección 4).
 2. Tabla Modbus de Alarmas (Coil/Holding/Input) y polaridad -- sin
    re-testear con el hallazgo del offset -1 (sección 3.5). Medidores ya
    confirmados sin ajuste (sección 3.6).
-3. Confirmar lecturas/escrituras de SMS y FTP con la conexión directa
-   (Datos del sitio ya se probó a fondo; SMS/FTP no tanto).
+3. **Hecho para FTP** -- envío real confirmado con hardware. SMS comparte
+   el mismo mecanismo pero todavía no se probó de forma independiente.
 4. Decidir qué hacer con "Contraseña UV" (sin dirección Modbus documentada,
    queda solo local) -- ver sección 3.2.
+5. **Fecha/Hora sigue sin persistir** -- el flujo de dos pasos
+   Modificar→Guardar ya escribe bien (se ve el cambio en la UTD física un
+   instante), pero el PLC lo revierte solo en 1-2s. No es un problema de
+   la app -- ya escalado al equipo de firmware de la UTD. Ver sección 3.1.
+6. **Misterio sin resolver** -- por qué el offset -1 no predice
+   correctamente las direcciones de Minutos/Segundos de Fecha/Hora, a
+   diferencia de Día/Mes/Año/Hora que sí lo siguen. Ver sección 3.1.
+7. Pendiente conseguir el resto del programa PLC (`MT-151.h` y archivos
+   relacionados) para buscar directamente la lógica que pisa los
+   registros de Fecha/Hora cada ciclo y confirmar/descartar la hipótesis
+   del punto 5 a nivel de código fuente (hoy solo está inferida por
+   comportamiento de hardware).
 
 ## 13. Estado de la implementación
 

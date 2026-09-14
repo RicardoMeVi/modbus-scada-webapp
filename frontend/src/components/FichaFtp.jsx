@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { actualizarFtp } from "../api";
+import { actualizarFtp, enviarFtp as enviarFtpApi } from "../api";
 import { Toast } from "./Toast";
 import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
 import { useAlarmas } from "../hooks/useAlarmas";
-
-// IPv4: cuatro octetos 0-255 separados por punto.
-const IP_REGEX = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
 const CLAVES_CAMPOS = ["ipServidor", "usuario", "contrasena", "carpeta", "horaEnvio", "minutoEnvio", "tipoMensaje"];
 
@@ -41,7 +38,10 @@ function camposDesde(dispositivo, conectado) {
     carpeta: conectado ? dispositivo.ftpCarpeta ?? "" : "",
     horaEnvio: conectado ? dispositivo.ftpHoraEnvio ?? "" : "",
     minutoEnvio: conectado ? dispositivo.ftpMinutoEnvio ?? "" : "",
-    tipoMensaje: conectado && dispositivo.ftpTipoMensaje ? String(dispositivo.ftpTipoMensaje) : "",
+    // Igual que SMS: el tipo de mensaje no se guarda ni se muestra
+    // pre-seleccionado -- es solo para elegir y disparar el envío
+    // simulado (ver enviarFtp). Siempre arranca en blanco.
+    tipoMensaje: "",
   };
 }
 
@@ -52,6 +52,7 @@ export function FichaFtp({ dispositivo, conectado }) {
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
+  const [enviando, setEnviando] = useState(false);
   const [mostrarContrasena, setMostrarContrasena] = useState(false);
   // Ver comentario igual en FichaSitio.jsx: protege el valor recién
   // guardado hasta que useDispositivos (refresco cada 10s) lo alcance, para
@@ -79,10 +80,14 @@ export function FichaFtp({ dispositivo, conectado }) {
   // de FTP sin alguno de estos cuatro no sirve para nada (no hay a dónde
   // conectarse). Hora/minuto/tipo de mensaje sí quedan opcionales — son el
   // envío automático, el sitio puede no querer uno programado.
-  const ipVacia = campos.ipServidor === "";
-  const ipInvalida = !ipVacia && !IP_REGEX.test(campos.ipServidor);
-  const faltanCampos = ipVacia || campos.usuario === "" || campos.contrasena === "" || campos.carpeta === "";
-  const hayErrores = ipInvalida || faltanCampos;
+  //
+  // La IP no se valida como IPv4: el equipo puede tener guardado ahí
+  // cualquier texto (no siempre es una IP en forma estricta), así que el
+  // campo solo respeta el largo máximo real y muestra/guarda lo que haya.
+  const faltanCampos = campos.ipServidor === "" || campos.usuario === "" || campos.contrasena === "" || campos.carpeta === "";
+  const hayErrores = faltanCampos;
+
+  const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
@@ -90,33 +95,53 @@ export function FichaFtp({ dispositivo, conectado }) {
     setCampos((prev) => ({ ...prev, [campo]: valor }));
   }
 
-  // IP del servidor: solo dígitos y puntos, máximo 13 caracteres (el largo
-  // real del registro admite menos que una IPv4 completa en el peor caso,
-  // p.ej. "255.255.255.255" no entra — así está documentado el equipo).
+  // IP del servidor: texto libre, sin filtrar caracteres ni exigir formato
+  // IPv4 -- el equipo puede traer guardado algo que no sea una IP estricta,
+  // y esto tiene que poder mostrarlo y guardarlo igual.
+  //
+  // Sin validación de largo máximo, a pedido: el texto real puede ser
+  // corto o largo según el caso, así que no se pone un tope acá tampoco.
+  // El backend (SiteConfigModbusIO.EscribirCampoAsync) ya escribe dinámico
+  // -- solo los registros que hacen falta para lo que se mande, nunca de
+  // más -- así que no hay riesgo de pisar otro campo del equipo por
+  // escribir algo largo desde acá. Si alguna vez hace falta un tope visual
+  // de nuevo, éste es el lugar:
+  // actualizarCampo("ipServidor", valor.slice(0, N));
   function actualizarIp(valor) {
-    actualizarCampo("ipServidor", valor.replace(/[^0-9.]/g, "").slice(0, 13));
+    actualizarCampo("ipServidor", valor);
   }
 
-  // Usuario: la especificación real (sección 3.3) solo dice "String 17
-  // caracteres" — nada sobre qué caracteres admite, así que no se filtra el
-  // set (si tu servidor FTP usa un usuario con espacio u otro símbolo, acá
-  // entra igual). Solo se respeta el largo máximo real.
+  // Usuario: la especificación real (sección 3.3) dice "String 17
+  // caracteres" -- nada sobre qué caracteres admite, así que no se filtra
+  // el set (si tu servidor FTP usa un usuario con espacio u otro símbolo,
+  // acá entra igual).
+  //
+  // Sin validación de largo máximo, a pedido -- ver comentario igual en
+  // actualizarIp sobre por qué no hace falta acá tampoco (escritura
+  // dinámica del lado del backend). Si hace falta un tope de nuevo:
+  // actualizarCampo("usuario", valor.slice(0, N));
   function actualizarUsuario(valor) {
-    actualizarCampo("usuario", valor.slice(0, 17));
+    actualizarCampo("usuario", valor);
   }
 
-  // Contraseña: máximo 17 caracteres, sin filtrar el set de caracteres (una
-  // contraseña puede llevar símbolos).
+  // Contraseña: sin filtrar el set de caracteres (puede llevar símbolos).
+  //
+  // Sin validación de largo máximo, a pedido (ver comentario en
+  // actualizarIp). Si hace falta un tope de nuevo:
+  // actualizarCampo("contrasena", valor.slice(0, N));
   function actualizarContrasena(valor) {
-    actualizarCampo("contrasena", valor.slice(0, 17));
+    actualizarCampo("contrasena", valor);
   }
 
   // Carpeta de almacenamiento: igual que Usuario, la especificación real
-  // solo dice "String 17 caracteres" — sin restricción de qué caracteres
+  // dice "String 17 caracteres" -- sin restricción de qué caracteres
   // admite, así que una ruta con espacio ("/datos nuevos") entra igual.
-  // Solo se respeta el largo máximo real.
+  //
+  // Sin validación de largo máximo, a pedido (ver comentario en
+  // actualizarIp). Si hace falta un tope de nuevo:
+  // actualizarCampo("carpeta", valor.slice(0, N));
   function actualizarCarpeta(valor) {
-    actualizarCampo("carpeta", valor.slice(0, 17));
+    actualizarCampo("carpeta", valor);
   }
 
   // Formato 24 horas: no deja escribir una hora fuera de 0-23.
@@ -137,6 +162,29 @@ export function FichaFtp({ dispositivo, conectado }) {
     actualizarCampo(campo, valor.padStart(2, "0"));
   }
 
+  // A diferencia de SMS (todavía simulado, sin dirección Modbus
+  // confirmada), FTP sí tiene un Coil documentado para esto (EnvioFTP,
+  // CONTEXTONuevo.md sección 3.3) -- real, aunque la dirección concreta
+  // (27) todavía no se probó con hardware real (ver comentario en
+  // SiteRegisterMap.CoilEnvioFtp). El loader ahora cubre la espera real
+  // del pulso al equipo, no un tiempo inventado.
+  async function enviarFtp() {
+    setEnviando(true);
+    setEstado(null);
+    try {
+      await enviarFtpApi(dispositivo.id, Number(campos.tipoMensaje));
+      setEstado("enviado");
+      setCampos((prev) => ({ ...prev, tipoMensaje: "" }));
+    } catch {
+      // Estado propio (no "error" a secas, ese es el de guardar() más
+      // abajo) para poder mostrar un mensaje que diga "envío", no
+      // "guardado" -- son dos acciones distintas contra el equipo.
+      setEstado("error-envio");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   async function guardar(e) {
     e.preventDefault();
     if (hayErrores) return;
@@ -149,7 +197,9 @@ export function FichaFtp({ dispositivo, conectado }) {
         carpeta: campos.carpeta || null,
         horaEnvio: campos.horaEnvio || null,
         minutoEnvio: campos.minutoEnvio || null,
-        tipoMensaje: campos.tipoMensaje === "" ? null : Number(campos.tipoMensaje),
+        // Igual que SMS: el tipo de mensaje no se persiste, solo dispara el
+        // envío simulado (ver enviarFtp).
+        tipoMensaje: null,
       });
       setEstado("ok");
       // El backend ya escribió y releyó para confirmar (todo o nada, ver
@@ -172,26 +222,23 @@ export function FichaFtp({ dispositivo, conectado }) {
           {t("ftp.ipServidor")}
           <div className="campo-con-copiar campo-icono">
             <span className="icono-campo-izq">
-              <IconoSeccion id="site-icon" size={16} />
+              <IconoSeccion id="site-icon"  />
             </span>
             <input
               value={campos.ipServidor}
-              placeholder="0.0.0.0"
-              inputMode="decimal"
-              className={ipInvalida ? "campo-invalido" : undefined}
+              disabled={guardando || enviando}
               onChange={(e) => actualizarIp(e.target.value)}
             />
             <BotonCopiar valor={campos.ipServidor} />
           </div>
-          {ipInvalida && <span className="campo-error">{t("ftp.ipInvalida")}</span>}
         </label>
         <label className="campo-ancho">
           {t("ftp.usuario")}
           <div className="campo-con-copiar campo-icono">
             <span className="icono-campo-izq">
-              <IconoSeccion id="usuario-icon" size={16} />
+              <IconoSeccion id="usuario-icon"  />
             </span>
-            <input value={campos.usuario} onChange={(e) => actualizarUsuario(e.target.value)} />
+            <input value={campos.usuario} disabled={guardando || enviando} onChange={(e) => actualizarUsuario(e.target.value)} />
             <BotonCopiar valor={campos.usuario} />
           </div>
         </label>
@@ -200,11 +247,12 @@ export function FichaFtp({ dispositivo, conectado }) {
           {t("ftp.contrasena")}
           <div className="campo-contrasena campo-icono">
             <span className="icono-campo-izq">
-              <IconoSeccion id="candado-icon" size={16} />
+              <IconoSeccion id="candado-icon"/>
             </span>
             <input
               type={mostrarContrasena ? "text" : "password"}
               value={campos.contrasena}
+              disabled={guardando || enviando}
               onChange={(e) => actualizarContrasena(e.target.value)}
             />
             <div className="acciones-campo">
@@ -235,9 +283,9 @@ export function FichaFtp({ dispositivo, conectado }) {
           {t("ftp.carpeta")}
           <div className="campo-con-copiar campo-icono">
             <span className="icono-campo-izq">
-              <IconoSeccion id="carpeta-icon" size={16} />
+              <IconoSeccion id="carpeta-icon" />
             </span>
-            <input value={campos.carpeta} onChange={(e) => actualizarCarpeta(e.target.value)} />
+            <input value={campos.carpeta} disabled={guardando || enviando} onChange={(e) => actualizarCarpeta(e.target.value)} />
             <BotonCopiar valor={campos.carpeta} />
           </div>
         </label>
@@ -255,6 +303,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 min="0"
                 max="23"
                 value={campos.horaEnvio}
+                disabled={guardando || enviando}
                 onChange={(e) => actualizarHora(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("horaEnvio", e.target.value)}
               />
@@ -270,6 +319,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 min="0"
                 max="59"
                 value={campos.minutoEnvio}
+                disabled={guardando || enviando}
                 onChange={(e) => actualizarMinuto(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("minutoEnvio", e.target.value)}
               />
@@ -277,17 +327,42 @@ export function FichaFtp({ dispositivo, conectado }) {
             <span>{t("comun.hrs")}</span>
           </div>
         </label>
-        <label>
+        <label className="campo-ancho">
           {t("ftp.tipoMensaje")}
-          <select value={campos.tipoMensaje} onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}>
-            <option value="">{t("comun.seleccionaTipo")}</option>
-            <option value="1">{t("comun.tipoUv")}</option>
-            <option value="3">{t("comun.tipoPrueba")}</option>
-          </select>
+          <div className="ftp-tipo-fila">
+            <select value={campos.tipoMensaje} disabled={guardando || enviando} onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}>
+              <option value="">{t("comun.seleccionaTipo")}</option>
+              <option value="1">{t("comun.tipoUv")}</option>
+              <option value="3">{t("comun.tipoPrueba")}</option>
+            </select>
+            {!enviando && tipoMensajeValido && (
+              <button
+                type="button"
+                className="ficha-sitio-guardar"
+                disabled={guardando}
+                onClick={enviarFtp}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m22 2-7 20-4-9-9-4Z" />
+                  <path d="M22 2 11 13" />
+                </svg>
+                {t("ftp.enviarBoton")}
+              </button>
+            )}
+          </div>
         </label>
       </div>
 
       <p className="ficha-sms-leyenda">{t("comun.leyendaTipoMensaje")}</p>
+
+      {enviando && (
+        <div className="envio-sms-centrado">
+          <div className="envio-sms-cargando">
+            <div className="sms-envio-loader" />
+            <span>{t("ftp.enviando")}</span>
+          </div>
+        </div>
+      )}
 
       <div className="estado-tarjetas">
         <EstadoTarjeta clave="gsmConectado" icono="antena-icon" alarmas={alarmas} label={t("ftp.gsm")} />
@@ -299,7 +374,7 @@ export function FichaFtp({ dispositivo, conectado }) {
         <button
           type="submit"
           className="ficha-sitio-guardar"
-          disabled={guardando || hayErrores}
+          disabled={guardando || enviando || hayErrores}
           title={!guardando && faltanCampos ? t("ftp.completaCampos") : undefined}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -311,8 +386,16 @@ export function FichaFtp({ dispositivo, conectado }) {
 
       {estado && (
         <Toast
-          tipo={estado}
-          mensaje={estado === "ok" ? t("ftp.toastOk") : t("ftp.toastError")}
+          tipo={estado === "error" || estado === "error-envio" ? "error" : "ok"}
+          mensaje={
+            estado === "ok"
+              ? t("ftp.toastOk")
+              : estado === "enviado"
+                ? t("ftp.toastEnviado")
+                : estado === "error-envio"
+                  ? t("ftp.toastErrorEnvio")
+                  : t("ftp.toastError")
+          }
           onCerrar={() => setEstado(null)}
         />
       )}

@@ -18,4 +18,14 @@ namespace ModbusScada.Api.Services.Modbus;
 public interface ISiteConfigWriter
 {
     Task<bool> EscribirAsync(Dispositivo dispositivo, IReadOnlySet<string> camposModificados);
+
+    // Dispara un envío de FTP real y ahora (Coil EnvioFTP + registro de
+    // tipo de mensaje) -- distinto de EscribirAsync de arriba, que guarda
+    // la configuración (IP/usuario/contraseña/carpeta/horario).
+    // `tipoMensaje`: 1 (UV) o 3 (Prueba), igual que el resto de la app.
+    // Ver SiteConfigModbusIO.DispararEnvioFtpAsync.
+    Task<bool> DispararEnvioFtpAsync(Dispositivo dispositivo, int tipoMensaje);
+
+    // Simétrico al de arriba, para SMS (Coil EnvioSMS).
+    Task<bool> DispararEnvioSmsAsync(Dispositivo dispositivo, int tipoMensaje);
 }

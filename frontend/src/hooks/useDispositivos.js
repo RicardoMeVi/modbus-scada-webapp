@@ -4,25 +4,28 @@ import { getDispositivos } from "../api";
 const REINTENTO_MS = 3000;
 
 // Datos del sitio/SMS/FTP no llegan por SignalR (a diferencia de
-// Fecha/Hora) -- son columnas fijas que el backend actualiza cada ~30s
+// Fecha/Hora) -- son columnas fijas que el backend actualiza cada ~7.5s
 // (ModbusPollingService.CiclosPorLecturaDeSitio) y persiste en la base. Sin
 // un refresco periódico acá, la pantalla se congelaba con el snapshot del
 // momento en que se abrió, sin enterarse nunca de una lectura más nueva
 // (o de que el equipo se desconectó) hasta que el usuario recargara la
-// página a mano.
-const REFRESCO_MS = 10_000;
+// página a mano. Este refresco solo relee la base local (SQLite), no habla
+// Modbus -- a diferencia de subir la frecuencia en el backend, achicarlo acá
+// no le agrega carga al bus RS-485 compartido, así que se puede ir bajo.
+const REFRESCO_MS = 3000;
 
-// Encapsula el fetch + estados de carga/error que se repiten en todas las
+// Encapsula el fetch + estado de carga que se repiten en todas las
 // pantallas del panel (Datos del sitio, SMS, FTP, Fecha/Hora, Alarmas,
-// Medidores). El fetch original solo corría una vez al montar: sin
-// reintento, un fallo transitorio (backend recién arrancando, hiccup de red
-// local) dejaba la pantalla mostrando el error para siempre. Acá se
-// reintenta solo cada REINTENTO_MS hasta conseguir datos, y una vez que hay
-// datos se refresca cada REFRESCO_MS, sin que el usuario tenga que hacer
-// nada.
+// Medidores, Conexión). El backend es un sidecar local embebido en el
+// propio ejecutable (ver Program.cs) -- ya no es un servicio en la nube al
+// que se pueda perder la conexión, así que un fallo del fetch acá es casi
+// siempre el instante de arranque en el que ese proceso todavía no terminó
+// de levantar. Por eso no se expone un estado de "error": mientras no haya
+// datos se sigue mostrando "Cargando…" y se reintenta solo cada
+// REINTENTO_MS hasta conseguirlos, en vez de asustar con un mensaje de
+// conexión que ya no aplica a este ejecutable.
 export function useDispositivos() {
   const [dispositivos, setDispositivos] = useState([]);
-  const [error, setError] = useState(null);
   const [cargando, setCargando] = useState(true);
   const timerRef = useRef(null);
 
@@ -30,16 +33,12 @@ export function useDispositivos() {
     getDispositivos()
       .then((datos) => {
         setDispositivos(datos);
-        setError(null);
+        setCargando(false);
         timerRef.current = setTimeout(cargar, REFRESCO_MS);
       })
       .catch(() => {
-        // Guarda solo un flag (no el texto) para que la pantalla lo
-        // traduzca en el idioma vigente al momento de renderizar.
-        setError(true);
         timerRef.current = setTimeout(cargar, REINTENTO_MS);
-      })
-      .finally(() => setCargando(false));
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -49,5 +48,5 @@ export function useDispositivos() {
     return () => clearTimeout(timerRef.current);
   }, [cargar]);
 
-  return { dispositivos, error, cargando };
+  return { dispositivos, cargando };
 }

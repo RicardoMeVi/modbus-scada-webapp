@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getDispositivos } from "../api";
+import { useDispositivos } from "../hooks/useDispositivos";
 import { traducirNombreRegistro } from "../i18n/registros";
 import { EncabezadoPagina } from "../components/EncabezadoPagina";
 
@@ -9,14 +8,7 @@ import { EncabezadoPagina } from "../components/EncabezadoPagina";
 // del sidebar y la que carga por defecto al entrar a /panel.
 export function Dashboard({ lecturas, conectado, onNavegar }) {
   const { t } = useTranslation();
-  const [dispositivos, setDispositivos] = useState([]);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    getDispositivos()
-      .then(setDispositivos)
-      .catch(() => setError(t("comun.noSeConectoBackend")));
-  }, [t]);
+  const { dispositivos } = useDispositivos();
 
   const dispositivo = dispositivos[0];
   const registrosDestacados = dispositivo?.registros.filter((r) =>
@@ -33,8 +25,6 @@ export function Dashboard({ lecturas, conectado, onNavegar }) {
   return (
     <div>
       <EncabezadoPagina titulo={t("dashboard.titulo")} dispositivo={dispositivo} />
-
-      {error && <p className="error">{error}</p>}
 
       {dispositivo && !hayLecturasReales && (
         <div className="banner-sin-conexion">

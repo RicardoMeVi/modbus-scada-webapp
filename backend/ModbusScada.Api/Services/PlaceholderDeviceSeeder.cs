@@ -3,12 +3,15 @@ using ModbusScada.Api.Models;
 
 namespace ModbusScada.Api.Services;
 
-// Para el ejecutable de campo (SQLite, hardware real): a diferencia de
-// MockDataSeeder, este no simula datos -- crea el dispositivo con el mismo
-// mapa Modbus real del equipo (UTD ICH PSI) pero con un puerto serial de
-// ejemplo ("COM3"), para que la pantalla no aparezca vacía la primera vez
-// que se instala en un sitio. Quien instale el equipo lo corrige desde la
-// pantalla "Conexión" (detección automática o selección manual).
+// Para el ejecutable de campo (SQLite, hardware real): crea el dispositivo
+// con el mismo mapa Modbus real del equipo (UTD ICH PSI), pero sin
+// PuertoSerial: se
+// arranca sin adivinar un COM que probablemente no exista en la laptop de
+// destino (antes decía "COM3" como placeholder, y ModbusPollingService
+// insistía con esa dirección concreta en vez de buscar la real). Con
+// PuertoSerial vacío, ModbusPollingService.AsegurarPuertoSerialAsync lo
+// detecta solo apenas arranca -- no hace falta que nadie entre a
+// "Conexión" a mano salvo que la detección automática no encuentre nada.
 public static class PlaceholderDeviceSeeder
 {
     public static void EnsureDispositivoExiste(AppDbContext db)
@@ -26,7 +29,7 @@ public static class PlaceholderDeviceSeeder
             // "COM3" es un placeholder; se corrige al instalar en un sitio
             // real desde la pantalla "Conexión".
             Conexion = TipoConexion.Rtu,
-            PuertoSerial = "COM3",
+            PuertoSerial = null,
             Puerto = 502,
             SlaveId = 1,
             // PIN inicial del modal "Unidad de Verificación" -- el técnico
@@ -60,16 +63,15 @@ public static class PlaceholderDeviceSeeder
                     TipoDato = TipoDatoModbus.Float32,
                     Unidad = "m3"
                 },
-                new() { Nombre = "Día", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 700, TipoDato = TipoDatoModbus.UInt16 },
-                new() { Nombre = "Mes", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 701, TipoDato = TipoDatoModbus.UInt16 },
-                new() { Nombre = "Año", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 702, TipoDato = TipoDatoModbus.UInt16 },
-                new() { Nombre = "Hora", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 703, TipoDato = TipoDatoModbus.UInt16 },
-                new() { Nombre = "Minutos", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 705, TipoDato = TipoDatoModbus.UInt16 },
-                new() { Nombre = "Segundos", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 707, TipoDato = TipoDatoModbus.UInt16 },
+                // Fecha/Hora (Día/Mes/Año/Hora/Minutos/Segundos) se agrega
+                // en FechaHoraRegistros.AsegurarDirecciones, no acá -- esa
+                // función también corrige direcciones viejas en bases ya
+                // existentes, así que conviene que sea la única fuente.
                 new() { Nombre = "Alarmas", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 15, TipoDato = TipoDatoModbus.UInt16 },
                 new() { Nombre = "Alarma IHM", Tabla = TipoTablaModbus.HoldingRegister, Direccion = 29, TipoDato = TipoDatoModbus.UInt16 }
             }
         });
+        
 
         db.SaveChanges();
     }

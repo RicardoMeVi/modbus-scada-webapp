@@ -27,62 +27,26 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-bool useMockData = builder.Configuration.GetValue("Mocking:Enabled", false);
-// Independiente del simulador: si hay Postgres configurado (típicamente en
-// appsettings.Development.json, que no se sube al repo), se usa como
-// persistencia real aunque el simulador mock siga generando lecturas.
-bool usarPostgres = builder.Configuration.GetValue("UsarPostgres", false);
-// Ejecutable de campo (sin nube): persistencia en un archivo SQLite junto al
-// propio ejecutable. La ruta se construye en código (no desde
-// appsettings.Campo.json) para no depender del directorio de trabajo del
-// proceso, igual que el ContentRootPath de arriba.
-bool usarSqlite = builder.Configuration.GetValue("UsarSqlite", false);
-
+// Único despliegue vigente: el ejecutable de campo (sin nube). Persistencia
+// siempre en un archivo SQLite junto al propio ejecutable -- la ruta se
+// construye en código (no desde appsettings.Campo.json) para no depender
+// del directorio de trabajo del proceso, igual que el ContentRootPath de
+// arriba.
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
-    if (usarPostgres)
-    {
-        options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"));
-    }
-    else if (usarSqlite)
-    {
-        var dbPath = Path.Combine(AppContext.BaseDirectory, "modbus_scada.db");
-        options.UseSqlite($"Data Source={dbPath}");
-    }
-    else
-    {
-        options.UseInMemoryDatabase("ModbusScadaMock");
-    }
+    var dbPath = Path.Combine(AppContext.BaseDirectory, "modbus_scada.db");
+    options.UseSqlite($"Data Source={dbPath}");
 });
 
 builder.Services.AddSignalR();
 
-// Disponible en ambos modos (mock y real): solo lista/prueba puertos COM
-// del sistema operativo, no depende de si el sondeo de fondo es simulado.
 builder.Services.AddSingleton<IPuertoSerialDetector, PuertoSerialDetector>();
+builder.Services.AddHostedService<HistorialPurgaService>();
 
-// Purga periódica de LecturasHistoricas (ver HistorialPurgaService) -- solo
-// tiene sentido con persistencia real (Sqlite/Postgres); con InMemory la
-// base entera desaparece al cerrar la app, no hay nada que purgar.
-if (usarSqlite || usarPostgres)
-{
-    builder.Services.AddHostedService<HistorialPurgaService>();
-}
-
-if (useMockData)
-{
-    builder.Services.AddSingleton<MockModbusPollingService>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<MockModbusPollingService>());
-    builder.Services.AddSingleton<IModbusWriter, MockModbusWriter>();
-    builder.Services.AddSingleton<ISiteConfigWriter, NullSiteConfigWriter>();
-}
-else
-{
-    builder.Services.AddSingleton<IModbusConnectionFactory, ModbusConnectionFactory>();
-    builder.Services.AddHostedService<ModbusPollingService>();
-    builder.Services.AddSingleton<IModbusWriter, RealModbusWriter>();
-    builder.Services.AddSingleton<ISiteConfigWriter, RealSiteConfigWriter>();
-}
+builder.Services.AddSingleton<IModbusConnectionFactory, ModbusConnectionFactory>();
+builder.Services.AddHostedService<ModbusPollingService>();
+builder.Services.AddSingleton<IModbusWriter, RealModbusWriter>();
+builder.Services.AddSingleton<ISiteConfigWriter, RealSiteConfigWriter>();
 
 builder.Services.AddCors(options =>
 {
@@ -98,23 +62,11 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// Con Postgres real (Neon/Render), la base arranca vacía: hay que aplicar
-// las migraciones de EF Core al iniciar para que existan las tablas antes
-// de que el seeder o cualquier request intenten usarlas. Con InMemory no
-// aplica (no tiene migraciones).
-if (usarPostgres)
+// Sin migraciones: SQLite es el único proveedor y EnsureCreated alcanza
+// para un archivo local de un solo sitio; si el esquema cambia en el
+// futuro, un modbus_scada.db ya desplegado en campo no se actualiza solo.
+using (var scope = app.Services.CreateScope())
 {
-    using var migrationScope = app.Services.CreateScope();
-    migrationScope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
-}
-else if (usarSqlite)
-{
-    // Sin migraciones para SQLite: las existentes tienen anotaciones
-    // específicas de Npgsql que no aplican con este proveedor. EnsureCreated
-    // alcanza para un archivo local de un solo sitio; si el esquema cambia
-    // en el futuro, un modbus_scada.db ya desplegado en campo no se
-    // actualiza solo.
-    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.EnsureCreated();
     // EnsureCreated no hace nada si el archivo ya existía (no compara el
@@ -127,13 +79,14 @@ else if (usarSqlite)
     // solo cubre el caso común de sumar un campo opcional nuevo.
     AgregarColumnasFaltantes(db);
     PlaceholderDeviceSeeder.EnsureDispositivoExiste(db);
+    FechaHoraRegistros.AsegurarDirecciones(db);
 }
 
-// Ver comentario en el bloque `usarSqlite` de arriba: EnsureCreated no
-// actualiza el esquema de un modbus_scada.db que ya existía. Esta lista es
-// el único lugar a tocar cuando se agregue una columna nullable nueva a
-// Dispositivo/RegistroModbus -- un cambio de tipo, un rename o un drop
-// necesitan más que esto (en ese caso sí hace falta una migración real).
+// Ver comentario arriba: EnsureCreated no actualiza el esquema de un
+// modbus_scada.db que ya existía. Esta lista es el único lugar a tocar
+// cuando se agregue una columna nullable nueva a Dispositivo/RegistroModbus
+// -- un cambio de tipo, un rename o un drop necesitan más que esto (en ese
+// caso sí hace falta una migración real).
 void AgregarColumnasFaltantes(AppDbContext db)
 {
     (string Tabla, string Columna, string TipoSql)[] columnasEsperadas =
@@ -168,12 +121,6 @@ void AgregarColumnasFaltantes(AppDbContext db)
             comandoAlter.ExecuteNonQuery();
         }
     }
-}
-
-if (useMockData)
-{
-    using var scope = app.Services.CreateScope();
-    MockDataSeeder.Seed(scope.ServiceProvider.GetRequiredService<AppDbContext>());
 }
 
 // Configure the HTTP request pipeline.

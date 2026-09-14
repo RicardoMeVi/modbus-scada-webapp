@@ -101,7 +101,7 @@ export function FichaConexion({ dispositivo, conectado }) {
   return (
     <form className="ficha-sitio" onSubmit={guardar}>
       <div className="ficha-conexion-detectar">
-        <button type="button" className="boton-detectar" onClick={detectar} disabled={detectando || conectado}>
+        <button type="button" className="boton-detectar" onClick={detectar} disabled={detectando || conectado || guardando}>
           {detectando ? t("conexion.detectando") : t("conexion.detectarAutomaticamente")}
         </button>
         {conectado ? (
@@ -128,7 +128,7 @@ export function FichaConexion({ dispositivo, conectado }) {
               </span>
               <select
                 value={puertoSerial}
-                disabled={conectado}
+                disabled={conectado || guardando}
                 onChange={(e) => {
                   setEstado(null);
                   setPuertoSerial(e.target.value);
@@ -148,7 +148,7 @@ export function FichaConexion({ dispositivo, conectado }) {
               type="button"
               className="boton-refrescar"
               onClick={() => refrescarPuertos({ notificar: true })}
-              disabled={refrescando}
+              disabled={refrescando || guardando}
               aria-label={t("conexion.actualizarLista")}
               title={t("conexion.actualizarLista")}
             >

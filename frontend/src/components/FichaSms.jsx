@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { actualizarSms } from "../api";
+import { actualizarSms, enviarSms as enviarSmsApi } from "../api";
 import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
@@ -93,16 +93,26 @@ export function FichaSms({ dispositivo, conectado }) {
     actualizarCampo(campo, valor.padStart(2, "0"));
   }
 
-  // Simulado: todavía no hay integración real con el módem GSM/GPRS de la
-  // UTD, así que el envío solo se representa visualmente con el loader.
-  function enviarSms() {
+  // Real: ya tiene dirección Modbus documentada (Coil EnvioSMS,
+  // CONTEXTONuevo.md sección 3.4), aunque -- igual que EnvioFTP -- esa
+  // dirección concreta (25) todavía no se probó con hardware real (ver
+  // comentario en SiteRegisterMap.CoilEnvioSms). El loader cubre la espera
+  // real del pulso al equipo, no un tiempo inventado.
+  async function enviarSms() {
     setEnviando(true);
     setEstado(null);
-    setTimeout(() => {
-      setEnviando(false);
+    try {
+      await enviarSmsApi(dispositivo.id, Number(campos.tipoMensaje));
       setEstado("enviado");
-      setCampos({ numero: "", horaEnvio: "", minutoEnvio: "", tipoMensaje: "" });
-    }, 3000);
+      // setCampos({ numero: "", horaEnvio: "", minutoEnvio: "", tipoMensaje: "" });
+    } catch {
+      // Estado propio (no "error" a secas, ese es el de guardar() más
+      // abajo) para poder mostrar un mensaje que diga "envío", no
+      // "guardado" -- son dos acciones distintas contra el equipo.
+      setEstado("error-envio");
+    } finally {
+      setEnviando(false);
+    }
   }
 
   async function guardar(e) {
@@ -139,7 +149,7 @@ export function FichaSms({ dispositivo, conectado }) {
               inputMode="numeric"
               placeholder={t("sms.numeroTelefono")}
               className={numeroInvalido ? "campo-invalido" : undefined}
-              disabled={enviando}
+              disabled={enviando || guardando}
               onChange={(e) => actualizarNumero(e.target.value)}
             />
           </div>
@@ -159,7 +169,7 @@ export function FichaSms({ dispositivo, conectado }) {
                 min="0"
                 max="23"
                 value={campos.horaEnvio}
-                disabled={enviando}
+                disabled={enviando || guardando}
                 onChange={(e) => actualizarHora(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("horaEnvio", e.target.value)}
               />
@@ -175,7 +185,7 @@ export function FichaSms({ dispositivo, conectado }) {
                 min="0"
                 max="59"
                 value={campos.minutoEnvio}
-                disabled={enviando}
+                disabled={enviando || guardando}
                 onChange={(e) => actualizarMinuto(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("minutoEnvio", e.target.value)}
               />
@@ -188,7 +198,7 @@ export function FichaSms({ dispositivo, conectado }) {
           {t("sms.tipoMensaje")}
           <select
             value={campos.tipoMensaje}
-            disabled={enviando}
+            disabled={enviando || guardando}
             onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}
           >
             <option value="">{t("comun.seleccionaTipo")}</option>
@@ -233,15 +243,26 @@ export function FichaSms({ dispositivo, conectado }) {
         <EstadoTarjeta clave="ihm" icono="chip-icon" alarmas={alarmas} label={t("sms.ihm")} />
       </div>
 
+      <div className="ficha-sitio-acciones">
+        <button type="submit" className="ficha-sitio-guardar" disabled={guardando || enviando || numeroInvalido}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+          {guardando ? t("comun.guardando") : t("comun.guardar")}
+        </button>
+      </div>
+
       {estado && (
         <Toast
-          tipo={estado === "error" ? "error" : "ok"}
+          tipo={estado === "error" || estado === "error-envio" ? "error" : "ok"}
           mensaje={
             estado === "ok"
               ? t("sms.toastGuardadoOk")
               : estado === "enviado"
                 ? t("sms.toastEnviado")
-                : t("sms.toastError")
+                : estado === "error-envio"
+                  ? t("sms.toastErrorEnvio")
+                  : t("sms.toastError")
           }
           onCerrar={() => setEstado(null)}
         />

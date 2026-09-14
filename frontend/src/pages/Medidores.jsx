@@ -14,19 +14,14 @@ const NOMBRES_MEDIDORES = ["Caudal instantáneo", "Totalizado"];
 
 export function Medidores({ lecturas }) {
   const { t } = useTranslation();
-  const { dispositivos, error, cargando } = useDispositivos();
+  const { dispositivos, cargando } = useDispositivos();
 
   return (
     <div>
       <EncabezadoPagina titulo={t("medidores.titulo")} dispositivo={dispositivos[0]} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
-      {error && (
-        <p className="error">
-          {t("comun.noSeConectoBackend")} {t("comun.reintentando")}
-        </p>
-      )}
-      {!cargando && !error && dispositivos.length === 0 && (
+      {!cargando && dispositivos.length === 0 && (
         <p className="pendiente">{t("comun.noHayDispositivos")}</p>
       )}
 

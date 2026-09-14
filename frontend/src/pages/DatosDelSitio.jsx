@@ -15,19 +15,14 @@ import { EncabezadoPagina } from "../components/EncabezadoPagina";
 // en el HMI físico.
 export function DatosDelSitio({ conectado }) {
   const { t } = useTranslation();
-  const { dispositivos, error, cargando } = useDispositivos();
+  const { dispositivos, cargando } = useDispositivos();
 
   return (
     <div>
       <EncabezadoPagina titulo={t("datosSitio.titulo")} dispositivo={dispositivos[0]} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
-      {error && (
-        <p className="error">
-          {t("comun.noSeConectoBackend")} {t("comun.reintentando")}
-        </p>
-      )}
-      {!cargando && !error && dispositivos.length === 0 && (
+      {!cargando && dispositivos.length === 0 && (
         <p className="pendiente">{t("comun.noHayDispositivos")}</p>
       )}
 

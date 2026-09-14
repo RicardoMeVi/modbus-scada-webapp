@@ -19,26 +19,17 @@ public class ModbusPollingService : BackgroundService
     private readonly IHubContext<ModbusHub> _hubContext;
     private readonly ILogger<ModbusPollingService> _logger;
     private readonly IModbusConnectionFactory _connectionFactory;
+    private readonly IPuertoSerialDetector _puertoDetector;
     private readonly ModbusFactory _modbusFactory = new();
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2.5);
 
-    // Los campos de Datos del sitio/SMS/FTP casi no cambian (se editan una
-    // vez por sitio, no varían solos) -- a diferencia de los registros
-    // dinámicos, no hace falta leerlos cada 5s. Sumarles ~16 lecturas extra
-    // a cada ciclo saturaría innecesariamente un bus RS-485 compartido.
-    // Se leen 1 de cada 6 ciclos (~cada 30s).
-    private const int CiclosPorLecturaDeSitio = 6;
-
-    // El registro Modbus de Fecha/Hora de la UTD es una foto fija -- el
-    // manual del Interrogador documenta que la UTD NO lo actualiza sola con
-    // el tiempo real, solo cuando alguien le escribe un valor nuevo
-    // explícitamente (flujo "Modificar"/"OK"). Sin esto, lo que se ve acá
-    // nunca coincide con el reloj real de la pantalla física de la UTD,
-    // que sí tickea solo (lee su reloj interno directo, sin pasar por el
-    // espejo). Cada tantos ciclos, el backend hace de "Interrogador
-    // automático": le escribe la hora actual, imitando el mismo gesto
-    // manual. Cada ~5 min (no cada ciclo) para no pisar una edición manual
-    // reciente del usuario ni saturar el bus con escrituras constantes.
+    // Antes en 6 (15s): un cambio hecho directo en la UTD física (no desde
+    // la app) tardaba hasta 15s en reflejarse acá, encima del refresco del
+    // frontend (ver REFRESCO_MS en useDispositivos.js). En 3 queda en 7.5s
+    // -- la mitad, sin acercarse a cada ciclo (1), que le daría demasiado
+    // uso al bus RS-485 compartido (un solo maestro) a costa de las
+    // lecturas en vivo, que comparten la misma conexión serial.
+    private const int CiclosPorLecturaDeSitio = 3;
     private const int CiclosPorSincronizarReloj = 60;
     private int _ciclo;
 
@@ -46,12 +37,14 @@ public class ModbusPollingService : BackgroundService
         IServiceScopeFactory scopeFactory,
         IHubContext<ModbusHub> hubContext,
         ILogger<ModbusPollingService> logger,
-        IModbusConnectionFactory connectionFactory)
+        IModbusConnectionFactory connectionFactory,
+        IPuertoSerialDetector puertoDetector)
     {
         _scopeFactory = scopeFactory;
         _hubContext = hubContext;
         _logger = logger;
         _connectionFactory = connectionFactory;
+        _puertoDetector = puertoDetector;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -118,6 +111,11 @@ public class ModbusPollingService : BackgroundService
     // desde cero en vez de insistir con un puerto en mal estado.
     private async Task PollDeviceRtuAsync(AppDbContext db, Dispositivo dispositivo, bool leerConfigSitio, bool sincronizarReloj, CancellationToken stoppingToken)
     {
+        if (!await AsegurarPuertoSerialAsync(db, dispositivo, stoppingToken))
+        {
+            return; // todavía sin puerto -- se vuelve a intentar el próximo ciclo
+        }
+
         var master = _connectionFactory.ObtenerMasterRtu(dispositivo);
 
         try
@@ -132,9 +130,41 @@ public class ModbusPollingService : BackgroundService
         }
     }
 
+    // Enlace automático: si el dispositivo RTU todavía no tiene PuertoSerial
+    // configurado (instalación recién hecha, ver PlaceholderDeviceSeeder),
+    // se prueba encontrarlo solo -- mismo método que el botón "Detectar
+    // automáticamente" de la pantalla Conexión (ver PuertoSerialDetector),
+    // pero corriendo cada ciclo sin que nadie lo dispare a mano. Sin esto,
+    // un sitio recién instalado se queda sin ninguna lectura hasta que un
+    // técnico entra al Panel -- que a su vez requiere señal real para
+    // pasar el loader de la pantalla de inicio (ver PantallaSitio.jsx) --
+    // y ahí adentro va manualmente a "Conexión" a hacer exactamente esto.
+    // Se persiste apenas se encuentra, así que los ciclos siguientes
+    // conectan directo sin volver a probar puerto por puerto.
+    private async Task<bool> AsegurarPuertoSerialAsync(AppDbContext db, Dispositivo dispositivo, CancellationToken stoppingToken)
+    {
+        if (!string.IsNullOrEmpty(dispositivo.PuertoSerial))
+        {
+            return true;
+        }
+
+        var encontrado = await _puertoDetector.DetectarAsync(dispositivo.SlaveId, stoppingToken);
+        if (encontrado is null)
+        {
+            _logger.LogDebug("Enlace automático: todavía no se encontró ningún puerto que responda para {Nombre}.", dispositivo.Nombre);
+            return false;
+        }
+
+        dispositivo.PuertoSerial = encontrado;
+        await db.SaveChangesAsync(stoppingToken);
+        _logger.LogInformation("Enlace automático: {Nombre} quedó pareado con {Puerto} sin intervención manual.", dispositivo.Nombre, encontrado);
+        return true;
+    }
+
     // Nombre -> cómo convertir DateTime.Now a lo que espera ese registro
-    // (ver PlaceholderDeviceSeeder/MockDataSeeder para las direcciones:
-    // Día=700, Mes=701, Año=702, Hora=703, Minutos=705, Segundos=707).
+    // (ver FechaHoraRegistros.Mapa para las direcciones reales, confirmadas
+    // con hardware real: Día=699, Mes=700, Año=701, Hora=702,
+    // Minutos=703, Segundos=704).
     private static readonly Dictionary<string, Func<DateTime, ushort>> CamposReloj = new()
     {
         ["Día"] = ahora => (ushort)ahora.Day,
@@ -164,19 +194,31 @@ public class ModbusPollingService : BackgroundService
     // -- ver comentario de CiclosPorSincronizarReloj. Best-effort por campo,
     // igual que el resto de las escrituras de config: si el dispositivo no
     // tiene alguno de estos registros (ej. el simulador mock), simplemente
-    // no hay nada que escribir para ese nombre.
+    // no hay nada que escribir para ese nombre. Envuelve el lote en el
+    // modo edición de Fecha/Hora (registro 716) una sola vez para los 6
+    // campos, igual que el flujo real "Modificar" -> editar -> "Guardar".
+    //
+    // OJO: hoy esto no cambia nada contra la UTD real -- el PLC pisa esos
+    // registros con su reloj cada ciclo (ver comentario en
+    // SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync). Queda listo
+    // para cuando en la UTD saquen esa condición.
     private async Task SincronizarRelojAsync(IModbusMaster master, Dispositivo dispositivo)
     {
         var ahora = DateTime.Now;
+        var camposAEscribir = dispositivo.Registros
+            .Where(r => CamposReloj.ContainsKey(r.Nombre) && r.Tabla == TipoTablaModbus.HoldingRegister)
+            .ToList();
 
-        foreach (var registro in dispositivo.Registros)
+        if (camposAEscribir.Count == 0)
         {
-            if (!CamposReloj.TryGetValue(registro.Nombre, out var obtenerValor)
-                || registro.Tabla != TipoTablaModbus.HoldingRegister)
-            {
-                continue;
-            }
+            return;
+        }
 
+        await SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync(master, dispositivo, _logger);
+
+        foreach (var registro in camposAEscribir)
+        {
+            var obtenerValor = CamposReloj[registro.Nombre];
             try
             {
                 await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)registro.Direccion, obtenerValor(ahora));
@@ -187,6 +229,8 @@ public class ModbusPollingService : BackgroundService
                     registro.Nombre, registro.Direccion, dispositivo.Nombre);
             }
         }
+
+        await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
     }
 
     private async Task LeerYPublicarRegistrosAsync(

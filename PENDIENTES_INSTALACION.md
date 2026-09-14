@@ -3,8 +3,8 @@
 Lo que falta no es instalación de software (eso ya está resuelto — ver
 `EJECUTABLE-CAMPO.md` para el ejecutable de campo, o `npm install` +
 `dotnet restore` para desarrollo normal). La prueba real contra la UTD ya
-se hizo y respondió con datos reales — ver `CONTEXTONuevo.md` versión 4
-para el detalle completo de esa sesión. Lo que queda es afinar detalles
+se hizo y respondió con datos reales — ver `CONTEXTONuevo.md` (versión 5)
+para el detalle completo de esas sesiones. Lo que queda es afinar detalles
 puntuales del mapa de registros y decisiones de producto menores.
 
 ## 1. Alarmas: offset y polaridad sin confirmar
@@ -17,23 +17,43 @@ todavía no se retesteó con este hallazgo.** Si al leerlas da siempre cero
 -1. También sigue sin confirmar la polaridad de los bits (asumida 1 =
 alarma activa).
 
-## 2. SMS y FTP: probar a fondo con la conexión directa
+## 2. SMS: probar a fondo con la conexión directa
 
 Datos del sitio (RFC, NSM, NSUE, NSUT, Latitud, Longitud, Unidad de
 Verificación) ya se probó extensamente con la UTD real conectada directo,
 con el handshake de escritura ya automatizado (ver "Ya resuelto" abajo).
-**SMS no se probó con el mismo nivel de detalle todavía.**
+FTP también: guardado de los 4 campos de texto e IP, y el envío real
+(botón "Enviar") ya confirmados con hardware real (ver "Ya resuelto").
+**SMS sigue sin probarse con el mismo nivel de detalle** -- comparte el
+mismo código de envío que FTP (`DispararEnvioAsync`), pero
+`RegistroSmsTipoMensaje`/`CoilEnvioSms` (23/25) se implementaron por
+analogía, sin una captura propia del proyecto Kinco confirmándolos como
+sí la tiene FTP.
 
-FTP sí se empezó a probar y ya salió un bug real (resuelto, ver "Ya
-resuelto"): Hora/Minuto de envío automático estaban mal declarados como
-strings largos en vez de registros de 16 bits simples, y se pisaban entre
-sí. Sigue pendiente:
-- **Contraseña/Carpeta de FTP**: sus rangos declarados se superponen
-  (183-199 y 198-214) -- mismo patrón de bug que Hora/Minuto, sin
-  confirmar todavía si se manifiesta en la práctica (depende del largo
-  real de los valores). Probar con una contraseña larga (14+ caracteres)
-  y ver si corrompe la carpeta.
-- IP Servidor y Usuario, sin probar a fondo con guardado real.
+## 2.1 Fecha/Hora: el PLC revierte la escritura, no es un bug de la app
+
+El flujo de dos pasos Modificar→Guardar (calcado del equipo físico, ver
+`CONTEXTONuevo.md` sección 3.1) ya está confirmado que escribe
+correctamente -- el cambio se ve reflejado en la UTD física un instante
+después de guardar. Pero **el PLC lo revierte solo, en 1-2 segundos**
+(pisa esos registros con su reloj real en cada ciclo de escaneo, mismo
+comportamiento que hace que Fecha/Hora sea "una foto fija" en general).
+No hay nada más para ajustar de este lado -- ya está comunicado al equipo
+de firmware de la UTD. Se intentó confirmar esta hipótesis revisando el
+programa PLC real (`MT-151.h`) que el usuario compartió parcialmente,
+pero las secciones vistas hasta ahora no muestran esa lógica
+explícitamente -- pendiente que el usuario comparta el resto del
+programa (tiene un programa aparte para abrirlo) si quiere profundizar.
+
+## 2.2 Fecha/Hora: dirección de Minutos/Segundos, misterio sin resolver
+
+El offset -1 confirmado para el resto del mapa predice correctamente
+Día/Mes/Año/Hora (699/700/701/702), pero **no** Minutos/Segundos: la
+predicción del -1 (704/706, derivada de las direcciones crudas del
+proyecto Kinco real) se probó y el usuario confirmó que la lectura
+empeoró -- se revirtió a los valores empíricamente correctos (703/704,
+ver `FechaHoraRegistros.cs`). No se sabe todavía por qué esos dos campos
+no siguen el mismo patrón que el resto.
 
 ## 3. Medidores: orden de bytes sin confirmar
 
@@ -55,8 +75,10 @@ equivalentes (si es que existen), agregarlos ahí.
   reales, confirmados con ModScan y con la app.
 - **Offset de direcciones**: corregido. Datos del sitio/SMS/FTP necesitan
   -1 respecto al manual (confirmado con ModScan real, ver
-  `CONTEXTONuevo.md` sección 3). Fecha/Hora y Medidores confirmados
-  correctos **sin** ese ajuste.
+  `CONTEXTONuevo.md` sección 3). Medidores confirmados correctos **sin**
+  ese ajuste. Fecha/Hora es un caso mixto: Día/Mes/Año/Hora **sí** llevan
+  el -1, pero Minutos/Segundos no -- ver pendiente 2.2 arriba y
+  `CONTEXTONuevo.md` sección 3.1.
 - **Contraseña UV -- escritura resuelta**: dirección real confirmada en
   250. Una escritura aislada (un solo write) nunca persistía; la solución
   fue replicar el flujo del Interrogador portátil (reafirmar la
@@ -140,3 +162,52 @@ equivalentes (si es que existen), agregarlos ahí.
 - Bloqueo de Kaspersky sobre `mbpoll.exe`: ya no aplica — el proyecto no
   depende de `mbpoll` para nada, la detección de puerto usa NModbus
   directo (`PuertoSerialDetector`).
+- **Infraestructura Mock/Postgres eliminada por completo**: el único
+  despliegue vigente es el ejecutable de campo (Tauri + SQLite) -- se
+  borraron `MockModbusWriter`/`MockModbusPollingService`/
+  `MockDataSeeder`/`NullSiteConfigWriter`, toda la carpeta `Migrations/`,
+  las dependencias de Npgsql/EF InMemory/EF Design del `.csproj`, y las
+  banderas `useMockData`/`usarPostgres`/`usarSqlite` de `Program.cs` (que
+  ahora siempre usa SQLite + los servicios reales).
+- **Falsa alarma "no se pudo conectar con el backend"**: `useDispositivos`
+  trataba un reintento normal de arranque como error visible. Corregido
+  para que un reintento se vea como "Cargando…", sin mostrar error.
+- **IP de FTP no reflejaba cambios hechos en el equipo físico**: una
+  validación de formato IPv4 (`Ipv4Regex`) rechazaba la lectura completa
+  cada vez que el registro corrupto 442 le agregaba basura al final de una
+  IP corta. Se excluyó ese registro del rango de lectura y, después, se
+  eliminó la validación de formato por completo -- el campo acepta
+  cualquier texto.
+- **Falso "no se pudo guardar" en campos de texto largos**: la
+  confirmación releía el valor (truncado por el equipo) y lo comparaba
+  contra el string original sin truncar. Corregido truncando el valor en
+  memoria antes de escribir, para comparar como corresponde.
+- **Escritura de FTP de largo dinámico + bug real de superposición
+  Contraseña/Carpeta**: antes se escribía siempre el bloque completo
+  (relleno con ceros); ahora solo se escribe `texto + 1` registros como
+  máximo, nunca más -- de paso corrigió una superposición real entre
+  Contraseña (183-199) y Carpeta (198-214) que databa de antes de esta
+  sesión.
+- **Envío real de SMS/FTP**: confirmado con hardware real para FTP (botón
+  "Enviar" dispara `RegistroFtpTipoMensaje`+`CoilEnvioFtp`). SMS comparte
+  el mismo código pero no se probó de forma independiente (ver pendiente
+  2 arriba).
+- **Pantalla SMS sin botón "Guardar"**: Número/Hora/Minuto de envío nunca
+  se podían guardar. Agregado.
+- **Alarmas no se refrescaba solo (rojo→verde)**: había que salir y
+  volver a entrar a la pantalla. Corregido con refresco periódico cada 3s
+  (`useAlarmas`), igual que el resto de las pantallas.
+- **Experimento descartado -- auto-guardado por campo + candado de
+  escritura fijo en 1**: se construyó y se probó un rediseño completo
+  (sin botón "Guardar" explícito, escritura por campo al vuelo, candado
+  del registro 26 tomado por sesión de pantalla en vez de por guardado)
+  en Datos del sitio y FTP. El usuario pidió revertirlo por completo
+  ("Regresa el botón de guardar a como estaba, anula lo de la escritura y
+  guardado automático") -- se volvió al flujo original de botón
+  "Guardar" + candado tomado/devuelto por guardado puntual en las tres
+  pantallas, conservando el envío real de SMS/FTP que sí se mantuvo.
+- **Fecha/Hora -- flujo de dos pasos Modificar/Guardar**: implementado
+  calcando el comportamiento físico real del equipo (ver
+  `CONTEXTONuevo.md` sección 3.1). Confirmado que la escritura en sí
+  funciona (se ve el cambio en la UTD física); el PLC revirtiéndolo solo
+  después es un problema de fondo aparte, ver pendiente 2.1 arriba.

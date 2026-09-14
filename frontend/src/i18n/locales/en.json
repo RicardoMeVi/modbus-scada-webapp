@@ -4,7 +4,6 @@
     "guardando": "Saving…",
     "modificar": "Modify",
     "cargando": "Loading…",
-    "reintentando": "Retrying…",
     "copiar": "Copy",
     "copiado": "Copied",
     "enLinea": "Online",
@@ -14,7 +13,6 @@
     "slave": "slave",
     "sinPuerto": "no port",
     "noHayDispositivos": "No devices configured yet.",
-    "noSeConectoBackend": "Could not connect to the backend.",
     "cerrar": "Close",
     "mostrarContrasena": "Show password",
     "ocultarContrasena": "Hide password",
@@ -37,7 +35,8 @@
     "exportando": "Exporting…",
     "exportarError": "Could not generate the report. Try again.",
     "exportarListo": "Report downloaded to your Downloads folder.",
-    "avisoNoSostenido": "{{dispositivo}}: the change to '{{campos}}' didn't hold on the device. Try again."
+    "avisoNoSostenido": "{{dispositivo}}: the change to '{{campos}}' didn't hold on the device. Try again.",
+    "avisoContrasenaDefault": "You're using the default password (1). Change it from \"Site data\" before leaving the device installed."
   },
   "sidebar": {
     "dashboard": "Dashboard",
@@ -105,6 +104,7 @@
     "toastGuardadoOk": "SMS configuration saved successfully.",
     "toastEnviado": "Message sent successfully.",
     "toastError": "Could not save: the device did not confirm the write. Check the connection.",
+    "toastErrorEnvio": "Could not send: the device did not confirm the send. Check the connection.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "HMI"
@@ -117,10 +117,13 @@
     "carpeta": "Storage folder",
     "horaEnvioAutomatico": "Automatic send time",
     "tipoMensaje": "Message type",
-    "ipInvalida": "Enter a valid IP (four numbers 0-255 separated by dots).",
+    "enviarBoton": "Send message",
+    "enviando": "Sending",
     "completaCampos": "Fill in the IP, user, password and folder to be able to save.",
     "toastOk": "FTP configuration saved successfully.",
+    "toastEnviado": "Message sent successfully.",
     "toastError": "Could not save: the device did not confirm the write. Check the connection.",
+    "toastErrorEnvio": "Could not send: the device did not confirm the send. Check the connection.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "HMI"
@@ -138,7 +141,7 @@
     "usarCalendario": "Calendar",
     "abrirCalendario": "Open date picker",
     "toastOk": "Date and time updated successfully.",
-    "toastError": "Could not write the date/time. Try again."
+    "toastError": "The device did not keep the date/time change (it reverted to the value it had)."
   },
   "alarmas": {
     "titulo": "Status / Alarms",
@@ -179,7 +182,8 @@
     "cargando": "Loading…",
     "sinDispositivos": "No devices configured yet.",
     "noSeCargoSitio": "Could not load the site.",
-    "buscandoSenal": "Looking for the device signal…"
+    "buscandoSenal": "Looking for the device signal…",
+    "sinConexion": "No connection with the device"
   },
   "reporte": {
     "hojaConfiguracion": "Configuration",

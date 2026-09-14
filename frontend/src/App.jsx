@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useModbusHub } from "./hooks/useModbusHub";
@@ -23,12 +23,33 @@ import { SECCIONES } from "./config/sections";
 import logo from "./assets/Logo.png";
 import "./App.css";
 
+// Mismo valor que Dispositivo.ContrasenaUtdPorDefecto en el backend -- el
+// PIN con el que arranca cada sitio nuevo (y también el de fábrica de una
+// UTD sellada, sin instalar todavía). Dejarlo así puesto es un problema de
+// seguridad real (cualquiera entra a "Unidad de Verificación" probando "1"),
+// no solo un dato de ejemplo -- de ahí el aviso de abajo.
+const CONTRASENA_UTD_POR_DEFECTO = "1";
+
 function App() {
   const { t } = useTranslation();
   const [seccionActiva, setSeccionActiva] = useState(SECCIONES[0].id);
   const { lecturas, conectado, avisoNoSostenido, limpiarAvisoNoSostenido } = useModbusHub();
   const { dispositivos } = useDispositivos();
   const seccion = SECCIONES.find((s) => s.id === seccionActiva);
+
+  // Se avisa una sola vez por apertura de la app -- no cada vez que
+  // useDispositivos refresca (cada 10s, ver ese hook), para no hacer
+  // reaparecer el toast apenas el técnico lo cierra. Si sigue sin
+  // cambiarla, se lo vuelve a recordar la próxima vez que abra la app.
+  const [avisoContrasenaDefault, setAvisoContrasenaDefault] = useState(false);
+  const avisoContrasenaMostradoRef = useRef(false);
+  useEffect(() => {
+    if (avisoContrasenaMostradoRef.current || dispositivos.length === 0) return;
+    if (dispositivos.some((d) => d.contrasenaUtd === CONTRASENA_UTD_POR_DEFECTO)) {
+      avisoContrasenaMostradoRef.current = true;
+      setAvisoContrasenaDefault(true);
+    }
+  }, [dispositivos]);
 
   // "conectado" (websocket con el backend local) es casi siempre true, aun
   // con el equipo Modbus totalmente desconectado -- no sirve para el
@@ -109,6 +130,19 @@ function App() {
             campos: (avisoNoSostenido.campos ?? avisoNoSostenido.Campos ?? []).join(", "),
           })}
           onCerrar={limpiarAvisoNoSostenido}
+        />
+      )}
+
+      {/* !avisoNoSostenido: los dos toasts comparten la misma esquina fija
+          (Toast.css) -- si coincidieran se superpondrían. El de guardado no
+          sostenido es más urgente/accionable, así que gana la prioridad; el
+          de la contraseña por defecto vuelve a aparecer solo cuando el otro
+          se cierra. */}
+      {avisoContrasenaDefault && !avisoNoSostenido && (
+        <Toast
+          tipo="error"
+          mensaje={t("comun.avisoContrasenaDefault")}
+          onCerrar={() => setAvisoContrasenaDefault(false)}
         />
       )}
     </div>

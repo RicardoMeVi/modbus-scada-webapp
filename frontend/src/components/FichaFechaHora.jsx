@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { escribirValor } from "../api";
+import { modificarFechaHora, guardarFechaHora } from "../api";
 import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
 
@@ -47,23 +47,35 @@ function diasEnMes(anio, mes) {
 
 // Configuración de fecha/hora, igual a la pantalla "Configuración Fecha /
 // Hora" del HMI físico (Kinco/ICH): reloj interno de la UTD (sección 3.1 de
-// CONTEXTONuevo.md), con flujo de edición "modificar → escritura → lectura
-// de confirmación" (cada campo es un Holding Register individual).
-// Clave de localStorage para el ancla del reloj visual (ver más abajo) --
-// una por dispositivo, para no pisar el ancla de otro sitio si algún día
-// hay más de uno.
-function claveAnclaReloj(registros) {
-  return `relojFechaHora:${registros[0]?.dispositivoId ?? "unico"}`;
-}
-
+// CONTEXTONuevo.md).
+//
+// EXPERIMENTAL, a pedido: flujo real de DOS pasos, calcado del switch
+// físico "Modificar"/"Guardar" de la UTD real (así funciona en el equipo
+// del usuario) -- los campos arrancan bloqueados; "Modificar" entra en modo
+// edición del lado del equipo (Coil 11 + candado 26, sin escribir ningún
+// campo todavía) y recién ahí se desbloquean para editar acá; el mismo
+// botón pasa a decir "Guardar" y, al tocarlo, escribe todo lo editado de
+// una sola vez y sale del modo edición. Antes cada campo hacía su propio
+// ciclo entrar/escribir/salir por separado, aunque se tocaran varios en la
+// misma tanda -- esto los junta en una sola sesión, más parecido al flujo
+// físico real (ver RealModbusWriter.EntrarModoEdicionFechaHoraAsync/
+// GuardarFechaHoraAsync).
 export function FichaFechaHora({ registros, lecturas }) {
   const { t } = useTranslation();
   const registroPorNombre = Object.fromEntries(registros.map((r) => [r.nombre, r]));
+  const dispositivoId = registros[0]?.dispositivoId;
 
+  // `editando` ahora ES el modo edición del equipo (Coil 11 prendido) --
+  // ya no se activa con cada tecla, solo cuando "Modificar" confirma que
+  // el equipo entró en modo edición, y se apaga cuando "Guardar" sale de
+  // él (haya salido bien o mal -- el backend sale del modo edición pase lo
+  // que pase, ver GuardarFechaHoraAsync).
   const [editando, setEditando] = useState(false);
   const [campos, setCampos] = useState({});
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
+  // Qué campos tocó el usuario de verdad -- solo esos se mandan al guardar.
+  const [camposEditados, setCamposEditados] = useState(() => new Set());
   // Input nativo de fecha oculto: el ícono de calendario solo abre el
   // selector del sistema operativo/navegador (showPicker), no se muestra el
   // input en sí -- así no hay que mantener un date picker propio.
@@ -75,27 +87,18 @@ export function FichaFechaHora({ registros, lecturas }) {
   // escritura y "revertir" visualmente el cambio que se acaba de confirmar.
   const ultimaEscrituraRef = useRef(null);
 
-  // El registro Modbus de Fecha/Hora es una foto fija que la UTD no
-  // actualiza sola con el tiempo real (ver manual del Interrogador,
-  // "Operación": "tampoco realizará la actualización automática de la
-  // fecha y hora conforme transcurra el tiempo") -- por eso hace falta este
-  // reloj puramente visual: ancla la última lectura real (+ el momento en
-  // que llegó) y de ahí en más suma tiempo local para que en pantalla se
-  // vea avanzar como en el panel Kinco físico. `valorReal` guarda la última
-  // tupla real ya anclada -- sin compararla, cada lectura repetida del
-  // mismo valor estático (llega cada ~5s aunque no haya cambiado nada) iba
-  // a pisar el reloj visual y hacerlo "saltar" para atrás.
-  const baseRelojRef = useRef(null);
+  // Muestra el último valor leído del equipo tal cual, sin inventar el
+  // paso del tiempo entre lecturas (antes había un "reloj visual" que
+  // sumaba segundos localmente para que se viera tiquetear como en el
+  // panel físico -- sacado a propósito: todavía no se sabe cómo incrementa
+  // su propio reloj la UTD real, así que hasta confirmarlo es mejor
+  // mostrar el dato crudo que una animación que podría no corresponder con
+  // el comportamiento real del equipo).
 
-  // Mientras no se está editando, los campos siguen el reloj en vivo
-  // (llega por SignalR, igual que Caudal/Totalizado en Medidores). Si los
-  // seis campos llegaron y son iguales a lo ya anclado, no se toca `campos`
-  // -- se deja avanzar solo al tick visual de abajo.
   useEffect(() => {
     if (editando) return;
 
     const valorReal = {};
-    let completo = true;
     for (const { nombre, clave } of CAMPOS) {
       const registro = registroPorNombre[nombre];
       const lectura = registro ? lecturas[registro.id] : null;
@@ -105,77 +108,12 @@ export function FichaFechaHora({ registros, lecturas }) {
 
       if (lectura && esConfirmacionFresca) {
         valorReal[clave] = lectura.valor ?? lectura.Valor;
-      } else {
-        completo = false;
       }
     }
 
-    if (!completo) {
-      // Sin datos reales todavía (o parciales): mostrar lo que haya, sin
-      // arrancar el reloj visual.
-      setCampos((prev) => ({ ...prev, ...valorReal }));
-      return;
-    }
-
-    const yaAnclado = baseRelojRef.current?.valorReal;
-    const esIgual = yaAnclado && CAMPOS.every(({ clave }) => String(yaAnclado[clave]) === String(valorReal[clave]));
-    if (esIgual) return; // mismo valor estático de siempre -- no pisar el tick visual
-
-    // El componente se remonta al cambiar de sección o al reabrir la app --
-    // sin esto, cada remontaje perdía baseRelojRef (es un ref, vive y muere
-    // con el componente) y el reloj visual "rebobinaba" al valor original y
-    // volvía a contar desde ahí, en vez de seguir avanzando como si nunca
-    // se hubiera interrumpido. Si el valor real es el mismo que la última
-    // vez que se ancló (aunque haya sido en otro montaje/otra sesión de la
-    // app), se reutiliza el `capturadoEn` guardado en vez de reiniciarlo a
-    // "ahora".
-    const clave = claveAnclaReloj(registros);
-    let capturadoEn = Date.now();
-    try {
-      const guardado = JSON.parse(localStorage.getItem(clave) ?? "null");
-      if (guardado && CAMPOS.every(({ clave: c }) => String(guardado.valorReal[c]) === String(valorReal[c]))) {
-        capturadoEn = guardado.capturadoEn;
-      }
-    } catch {
-      // localStorage no disponible o dato corrupto -- seguir con "ahora".
-    }
-
-    const { anio, mes, dia, hora, minutos, segundos } = valorReal;
-    baseRelojRef.current = {
-      valorReal,
-      fecha: new Date(Number(anio), Number(mes) - 1, Number(dia), Number(hora), Number(minutos), Number(segundos)),
-      capturadoEn,
-    };
-    try {
-      localStorage.setItem(clave, JSON.stringify({ valorReal, capturadoEn }));
-    } catch {
-      // Best-effort: sin persistencia el reloj visual sigue andando, solo
-      // vuelve a arrancar desde el valor real si se remonta el componente.
-    }
-    setCampos(valorReal);
+    setCampos((prev) => ({ ...prev, ...valorReal }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editando, lecturas]);
-
-  // Tick puramente visual: no vuelve a preguntarle nada al equipo, solo
-  // suma tiempo local sobre la última ancla real. Usar un objeto Date real
-  // (en vez de sumar dígitos a mano) para que el acarreo entre
-  // segundos/minutos/horas/día/mes/año salga bien solo.
-  useEffect(() => {
-    const id = setInterval(() => {
-      if (editando || !baseRelojRef.current) return;
-      const { fecha, capturadoEn } = baseRelojRef.current;
-      const visual = new Date(fecha.getTime() + (Date.now() - capturadoEn));
-      setCampos({
-        anio: String(visual.getFullYear()),
-        mes: String(visual.getMonth() + 1),
-        dia: String(visual.getDate()),
-        hora: String(visual.getHours()),
-        minutos: String(visual.getMinutes()),
-        segundos: String(visual.getSeconds()),
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [editando]);
 
   const maxDia = diasEnMes(campos.anio, campos.mes);
   const diaInvalido = campos.dia !== "" && campos.dia !== undefined && Number(campos.dia) > maxDia;
@@ -183,10 +121,8 @@ export function FichaFechaHora({ registros, lecturas }) {
   const hayErrores = diaInvalido || anioInvalido;
 
   function actualizarCampo(clave, valor, min, max, maxDigitos) {
-    // Al primer cambio se congela el seguimiento en vivo (ver el efecto de
-    // arriba) para que un tick de SignalR no pise lo que se está tipeando.
-    setEditando(true);
     setEstado(null);
+    setCamposEditados((prev) => new Set(prev).add(clave));
 
     const digitos = valor.replace(/\D/g, "");
     if (digitos === "") {
@@ -210,27 +146,54 @@ export function FichaFechaHora({ registros, lecturas }) {
   function seleccionarFecha(valorFecha) {
     if (!valorFecha) return;
     const [anio, mes, dia] = valorFecha.split("-").map(Number);
-    setEditando(true);
     setEstado(null);
+    setCamposEditados((prev) => new Set(prev).add("anio").add("mes").add("dia"));
     setCampos((prev) => ({ ...prev, anio: String(anio), mes: String(mes), dia: String(dia) }));
   }
 
+  // Paso 1: entra en modo edición del lado del equipo (Coil 11 + candado
+  // 26) sin escribir ningún campo -- recién si esto confirma, se
+  // desbloquean los inputs.
   async function modificar() {
-    if (hayErrores) return;
+    if (!dispositivoId) return;
     setGuardando(true);
     setEstado(null);
     try {
-      for (const { nombre, clave } of CAMPOS) {
-        const registro = registroPorNombre[nombre];
-        if (!registro || campos[clave] === "") continue;
-        await escribirValor(registro.dispositivoId, registro.id, Number(campos[clave]));
-      }
-      ultimaEscrituraRef.current = new Date();
-      setEstado("ok");
-      setEditando(false);
+      await modificarFechaHora(dispositivoId);
+      setEditando(true);
     } catch {
       setEstado("error");
     } finally {
+      setGuardando(false);
+    }
+  }
+
+  // Paso 2: escribe todo lo editado de una sola vez y sale del modo
+  // edición -- el equipo sale del modo edición pase lo que pase (lo haga
+  // bien o no el backend, ver GuardarFechaHoraAsync), así que acá también
+  // se vuelve a bloquear los campos sin importar el resultado.
+  async function guardar() {
+    if (hayErrores || !dispositivoId) return;
+
+    const camposAEnviar = CAMPOS
+      .filter(({ clave }) => camposEditados.has(clave) && campos[clave] !== "")
+      .map(({ nombre, clave }) => {
+        const registro = registroPorNombre[nombre];
+        return registro ? { registroId: registro.id, valor: Number(campos[clave]) } : null;
+      })
+      .filter(Boolean);
+
+    setGuardando(true);
+    setEstado(null);
+    try {
+      await guardarFechaHora(dispositivoId, camposAEnviar);
+      ultimaEscrituraRef.current = new Date();
+      setEstado("ok");
+    } catch {
+      setEstado("error");
+    } finally {
+      setEditando(false);
+      setCamposEditados(new Set());
       setGuardando(false);
     }
   }
@@ -242,6 +205,7 @@ export function FichaFechaHora({ registros, lecturas }) {
           type="button"
           className="boton-calendario"
           onClick={() => fechaInputRef.current?.showPicker?.()}
+          disabled={guardando || !editando}
           aria-label={t("fechaHora.abrirCalendario")}
         >
           <IconoSeccion id="calendar-icon" size={16} />
@@ -270,6 +234,7 @@ export function FichaFechaHora({ registros, lecturas }) {
                   inputMode="numeric"
                   className={invalido ? "campo-invalido" : undefined}
                   value={campos[clave] ?? ""}
+                  disabled={guardando || !editando}
                   onChange={(e) => actualizarCampo(clave, e.target.value, min, max, maxDigitos)}
                 />
                 {clave === "dia" && diaInvalido && (
@@ -287,11 +252,11 @@ export function FichaFechaHora({ registros, lecturas }) {
         <button
           type="button"
           className="ficha-sitio-guardar"
-          onClick={modificar}
-          disabled={guardando || hayErrores}
-          title={hayErrores ? t("fechaHora.diaInvalido") : undefined}
+          onClick={editando ? guardar : modificar}
+          disabled={guardando || (editando && hayErrores)}
+          title={editando && hayErrores ? t("fechaHora.diaInvalido") : undefined}
         >
-          {guardando ? t("comun.guardando") : t("comun.modificar")}
+          {guardando ? t("comun.guardando") : editando ? t("comun.guardar") : t("comun.modificar")}
         </button>
       </div>
 

@@ -27,6 +27,20 @@ import "./PantallaSitio.css";
 // SiteConfigModbusIO.VerificarCambioDeContrasenaAsync, doble confirmación a
 // propósito). Sin esta espera, un PIN recién cambiado y objetivamente
 // correcto podía rebotar como "incorrecto" contra el valor todavía viejo.
+//
+// Pero taparla para siempre si nunca llega señal deja al técnico sin
+// forma de entrar -- ni siquiera para ir a "Conexión" a diagnosticar el
+// puerto (esa pantalla vive adentro del Panel, detrás del PIN). Después
+// de esperar TimeoutSinSenalMs sin señal, se muestra la pantalla normal
+// igual (con "Ingresar" disponible -- el PIN se valida contra la base,
+// no depende de que el equipo esté conectado en ese instante) con un
+// aviso de que no hay conexión, en vez de replicar un candado sin
+// llave de repuesto. El equipo físico real (Interrogador portátil) hace
+// algo parecido: ante una falla de comunicación muestra un mensaje
+// explícito en pantalla en vez de bloquear todo en silencio (confirmado
+// por Mariam Hernández, que lo operó).
+const TimeoutSinSenalMs = 15_000;
+
 const NOMBRES_HERO = ["Caudal instantáneo", "Totalizado"];
 
 export function PantallaSitio() {
@@ -36,8 +50,22 @@ export function PantallaSitio() {
   const [dispositivo, setDispositivo] = useState(null);
   const [error, setError] = useState(null);
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [dejarPasarSinSenal, setDejarPasarSinSenal] = useState(false);
   const { lecturas, conectado } = useModbusHub();
   const equipoConectado = useEquipoConectado(dispositivo ? [dispositivo] : [], lecturas, conectado);
+
+  // Ver comentario grande de arriba (TimeoutSinSenalMs) -- el timer se
+  // reinicia cada vez que se pierde la señal, así que si se conecta,
+  // se corta, y no vuelve, hay otra ventana completa de espera antes de
+  // destaparla de nuevo.
+  useEffect(() => {
+    if (equipoConectado) {
+      setDejarPasarSinSenal(false);
+      return;
+    }
+    const id = setTimeout(() => setDejarPasarSinSenal(true), TimeoutSinSenalMs);
+    return () => clearTimeout(id);
+  }, [equipoConectado]);
 
   useEffect(() => {
     if (dispositivoId) {
@@ -60,7 +88,7 @@ export function PantallaSitio() {
 
   const registrosHero = dispositivo?.registros.filter((r) => NOMBRES_HERO.includes(r.nombre)) ?? [];
 
-  if (!error && !equipoConectado) {
+  if (!error && !equipoConectado && !dejarPasarSinSenal) {
     return (
       <div className="pantalla-sitio">
         <CargandoSenal />
@@ -90,6 +118,9 @@ export function PantallaSitio() {
       </div>
 
       {error && <p className="pantalla-sitio-error">{error}</p>}
+      {!error && !equipoConectado && (
+        <p className="pantalla-sitio-sin-conexion">{t("pantallaSitio.sinConexion")}</p>
+      )}
 
       <div className="pantalla-sitio-stats">
         {registrosHero.map((registro) => {

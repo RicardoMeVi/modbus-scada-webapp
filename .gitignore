@@ -37,3 +37,6 @@ Thumbs.db
 
 # Claude Code local config
 .claude/
+
+# Proyecto Kinco de referencia (binarios de terceros, solo local)
+Kinco UTD v0512 Interrogador/

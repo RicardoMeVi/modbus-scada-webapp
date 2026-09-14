@@ -492,7 +492,8 @@
   box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
-.ficha-sitio-grid input:disabled {
+.ficha-sitio-grid input:disabled,
+.ficha-sitio-grid select:disabled {
   opacity: 0.55;
   background: var(--code-bg);
   cursor: not-allowed;
@@ -665,6 +666,24 @@
   display: flex;
   justify-content: center;
   margin: 0.5rem 0 1.75rem;
+}
+
+/* FTP "Tipo de mensaje": el select y el botón Enviar (mismo estilo que
+   SMS) en el mismo renglón, el botón aparece a la derecha cuando se elige
+   una opción. */
+.ftp-tipo-fila {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ftp-tipo-fila select {
+  flex: 1;
+  min-width: 0;
+}
+
+.ftp-tipo-fila .ficha-sitio-guardar {
+  flex-shrink: 0;
 }
 
 .campo-invalido {
@@ -1044,6 +1063,12 @@
   border-color: var(--accent);
 }
 
+.ficha-fecha-grid input:disabled {
+  opacity: 0.55;
+  background: var(--code-bg);
+  cursor: not-allowed;
+}
+
 .ficha-fecha-acciones-top {
   margin-bottom: 1rem;
 }
@@ -1064,9 +1089,14 @@
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
-.boton-calendario:hover {
+.boton-calendario:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.boton-calendario:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .boton-exportar {

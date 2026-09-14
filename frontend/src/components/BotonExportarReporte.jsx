@@ -95,7 +95,6 @@ async function armarLibro(reporte, t) {
     { campo: t("reporte.nombre"), valor: reporte.nombre },
     { campo: t("reporte.generadoEn"), valor: new Date(reporte.generadoEn).toLocaleString() },
     { campo: t("reporte.tipoConexion"), valor: reporte.conexion === 1 ? "RTU" : "TCP" },
-    { campo: t("reporte.ipAddress"), valor: reporte.ipAddress },
     { campo: t("reporte.puerto"), valor: reporte.puerto },
     { campo: t("reporte.puertoSerial"), valor: reporte.puertoSerial },
     { campo: t("reporte.slaveId"), valor: reporte.slaveId },

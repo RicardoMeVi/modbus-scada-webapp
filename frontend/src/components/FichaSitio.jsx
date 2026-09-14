@@ -168,6 +168,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsm}
+              disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsm", e.target.value, 17)}
             />
             <BotonCopiar valor={campos.nsm} />
@@ -182,6 +183,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             <input
               value={campos.rfc}
               className={rfcInvalido ? "campo-invalido" : undefined}
+              disabled={guardando}
               onChange={(e) => actualizarRfc(e.target.value)}
             />
             <BotonCopiar valor={campos.rfc} />
@@ -196,6 +198,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsue}
+              disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsue", e.target.value, 17)}
             />
             <BotonCopiar valor={campos.nsue} />
@@ -209,6 +212,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.unidadVerificacion}
+              disabled={guardando}
               onChange={(e) => actualizarCampo("unidadVerificacion", e.target.value)}
             />
             <BotonCopiar valor={campos.unidadVerificacion} />
@@ -222,6 +226,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsut}
+              disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsut", e.target.value, 17)}
             />
             <BotonCopiar valor={campos.nsut} />
@@ -237,6 +242,7 @@ export function FichaSitio({ dispositivo, conectado }) {
               type={mostrarContrasena ? "text" : "password"}
               inputMode="numeric"
               value={campos.contrasenaUtd}
+              disabled={guardando}
               onChange={(e) => actualizarContrasenaUtd(e.target.value)}
             />
             <div className="acciones-campo">
@@ -274,6 +280,7 @@ export function FichaSitio({ dispositivo, conectado }) {
               inputMode="decimal"
               className={latitudInvalida ? "campo-invalido" : undefined}
               value={campos.latitud}
+              disabled={guardando}
               onChange={(e) => actualizarLatitud(e.target.value)}
             />
             <BotonCopiar valor={campos.latitud} />
@@ -291,6 +298,7 @@ export function FichaSitio({ dispositivo, conectado }) {
               inputMode="decimal"
               className={longitudInvalida ? "campo-invalido" : undefined}
               value={campos.longitud}
+              disabled={guardando}
               onChange={(e) => actualizarLongitud(e.target.value)}
             />
             <BotonCopiar valor={campos.longitud} />

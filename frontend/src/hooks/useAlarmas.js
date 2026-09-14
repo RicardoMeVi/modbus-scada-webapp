@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { getAlarmas } from "../api";
 
+// El backend arma esto reutilizando el último valor ya leído por el
+// sondeo de fondo (cada ~2.5s, ver DispositivosController.GetAlarmas) --
+// sin un refresco periódico acá, esta pantalla se quedaba con el snapshot
+// del momento en que se montó para siempre (una alarma que pasaba de roja
+// a verde recién se veía si el usuario cambiaba de pantalla y volvía,
+// porque eso remonta el componente y dispara un fetch nuevo).
+const REFRESCO_MS = 3000;
+
 // Compartido entre Alarmas (las 6) y las tarjetas de GSM/GPRS/IHM que
 // aparecen también en SMS y FTP -- las tres pantallas deben decir lo mismo,
 // porque son la misma fuente de datos (GET .../alarmas).
@@ -13,21 +21,27 @@ export function useAlarmas(dispositivoId) {
     }
 
     let cancelado = false;
+    let timerId = null;
 
-    getAlarmas(dispositivoId)
-      .then((datos) => {
-        if (!cancelado) {
+    function cargar() {
+      getAlarmas(dispositivoId)
+        .then((datos) => {
+          if (cancelado) return;
           setAlarmas(datos);
-        }
-      })
-      .catch(() => {
-        if (!cancelado) {
+          timerId = setTimeout(cargar, REFRESCO_MS);
+        })
+        .catch(() => {
+          if (cancelado) return;
           setAlarmas(null);
-        }
-      });
+          timerId = setTimeout(cargar, REFRESCO_MS);
+        });
+    }
+
+    cargar();
 
     return () => {
       cancelado = true;
+      clearTimeout(timerId);
     };
   }, [dispositivoId]);
 

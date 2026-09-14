@@ -4,7 +4,6 @@
     "guardando": "Guardando…",
     "modificar": "Modificar",
     "cargando": "Cargando…",
-    "reintentando": "Reintentando…",
     "copiar": "Copiar",
     "copiado": "Copiado",
     "enLinea": "En línea",
@@ -14,7 +13,6 @@
     "slave": "slave",
     "sinPuerto": "sin puerto",
     "noHayDispositivos": "No hay dispositivos configurados todavía.",
-    "noSeConectoBackend": "No se pudo conectar con el backend.",
     "cerrar": "Cerrar",
     "mostrarContrasena": "Mostrar contraseña",
     "ocultarContrasena": "Ocultar contraseña",
@@ -37,7 +35,8 @@
     "exportando": "Exportando…",
     "exportarError": "No se pudo generar el reporte. Intentá de nuevo.",
     "exportarListo": "Reporte descargado en la carpeta de Descargas.",
-    "avisoNoSostenido": "{{dispositivo}}: el cambio en '{{campos}}' no se sostuvo en el equipo. Volvé a intentar."
+    "avisoNoSostenido": "{{dispositivo}}: el cambio en '{{campos}}' no se sostuvo en el equipo. Volvé a intentar.",
+    "avisoContrasenaDefault": "Estás usando la contraseña por defecto (1). Cambiala desde \"Datos del sitio\" antes de dejar el equipo instalado."
   },
   "sidebar": {
     "dashboard": "Dashboard",
@@ -105,6 +104,7 @@
     "toastGuardadoOk": "Configuración de SMS guardada correctamente.",
     "toastEnviado": "Mensaje enviado correctamente.",
     "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
+    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisá la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "IHM"
@@ -117,10 +117,13 @@
     "carpeta": "Carpeta de almacenamiento",
     "horaEnvioAutomatico": "Hora de envío automático",
     "tipoMensaje": "Tipo de mensaje",
-    "ipInvalida": "Ingresá una IP válida (cuatro números de 0 a 255 separados por punto).",
+    "enviarBoton": "Enviar mensaje",
+    "enviando": "Enviando",
     "completaCampos": "Completá la IP, usuario, contraseña y carpeta para poder guardar.",
     "toastOk": "Configuración de FTP guardada correctamente.",
+    "toastEnviado": "Mensaje enviado correctamente.",
     "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
+    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisá la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "IHM"
@@ -138,7 +141,7 @@
     "usarCalendario": "Calendario",
     "abrirCalendario": "Abrir selector de fecha",
     "toastOk": "Fecha y hora actualizadas correctamente.",
-    "toastError": "No se pudo escribir la fecha/hora. Intentá de nuevo."
+    "toastError": "El equipo no sostuvo el cambio de fecha/hora (lo revirtió al valor que tenía)."
   },
   "alarmas": {
     "titulo": "Estados / Alarmas",
@@ -179,7 +182,8 @@
     "cargando": "Cargando…",
     "sinDispositivos": "No hay dispositivos configurados todavía.",
     "noSeCargoSitio": "No se pudo cargar el sitio.",
-    "buscandoSenal": "Buscando señal del equipo…"
+    "buscandoSenal": "Buscando señal del equipo…",
+    "sinConexion": "Sin conexión con el equipo"
   },
   "reporte": {
     "hojaConfiguracion": "Configuración",

@@ -134,6 +134,41 @@ public class RealSiteConfigWriter : ISiteConfigWriter
         }
     }
 
+    public async Task<bool> DispararEnvioFtpAsync(Dispositivo dispositivo, int tipoMensaje)
+    {
+        // Mismo candado que EscribirAsync -- ver comentario ahí sobre por
+        // qué (evitar que esto se entrelace en el cable con el sondeo de
+        // fondo).
+        using var bloqueo = await _connectionFactory.BloquearAsync(dispositivo.Id);
+
+        try
+        {
+            return await EjecutarConMasterAsync(dispositivo,
+                master => SiteConfigModbusIO.DispararEnvioFtpAsync(master, dispositivo, (ushort)tipoMensaje, _logger));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No se pudo disparar el envío de FTP en el dispositivo {Nombre}", dispositivo.Nombre);
+            return false;
+        }
+    }
+
+    public async Task<bool> DispararEnvioSmsAsync(Dispositivo dispositivo, int tipoMensaje)
+    {
+        using var bloqueo = await _connectionFactory.BloquearAsync(dispositivo.Id);
+
+        try
+        {
+            return await EjecutarConMasterAsync(dispositivo,
+                master => SiteConfigModbusIO.DispararEnvioSmsAsync(master, dispositivo, (ushort)tipoMensaje, _logger));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No se pudo disparar el envío de SMS en el dispositivo {Nombre}", dispositivo.Nombre);
+            return false;
+        }
+    }
+
     // RTU reutiliza la conexión persistente (ver IModbusConnectionFactory);
     // TCP abre una descartable por llamada. Compartido entre el guardado
     // principal y la revisión demorada para no duplicar el manejo de

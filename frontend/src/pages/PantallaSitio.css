@@ -141,3 +141,16 @@
 .pantalla-sitio-error {
   color: #1c2444;
 }
+
+.pantalla-sitio-sin-conexion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #fff;
+  color: #b42318;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(15, 33, 56, 0.08);
+}

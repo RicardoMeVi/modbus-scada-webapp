@@ -22,7 +22,7 @@ public class PuertoSerialDetector : IPuertoSerialDetector
     private const int DataBits = 8;
     private const Parity ParidadPuerto = Parity.None;
     private const StopBits BitsDeParada = StopBits.One;
-    private const int TimeoutPorPuertoMs = 500;
+    private const int TimeoutPorPuertoMs = 250;
     private const int RegistroSonda = 15;
 
     // "COM" + número, sin nada más -- SerialPort.GetPortNames() lee del

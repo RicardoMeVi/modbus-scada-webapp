@@ -127,6 +127,29 @@ public class DispositivosController : ControllerBase
         return NoContent();
     }
 
+    // Dispara un envío de SMS real y ahora (Coil EnvioSMS, función Modbus
+    // 05, + el registro de tipo de mensaje) -- distinto de guardar la
+    // configuración de arriba (PUT .../sms). Mismo patrón que EnviarFtp
+    // más abajo: no persiste nada, solo dos escrituras al equipo. Coil sin
+    // confirmar todavía con hardware real (ver CONTEXTONuevo.md sección
+    // 3.4 y SiteRegisterMap.CoilEnvioSms/RegistroSmsTipoMensaje).
+    [HttpPost("{id:int}/sms/enviar")]
+    public async Task<IActionResult> EnviarSms(int id, [FromBody] EnviarMensajeRequest request)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(id);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        if (!await _siteConfigWriter.DispararEnvioSmsAsync(dispositivo, request.TipoMensaje))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó el envío de SMS.");
+        }
+
+        return NoContent();
+    }
+
     // Actualiza la configuración de FTP (pantalla "FTP" del HMI físico):
     // IP servidor, usuario, contraseña, carpeta, hora/minuto de envío
     // automático y tipo de mensaje. Mismo patrón todo-o-nada que los dos
@@ -162,6 +185,29 @@ public class DispositivosController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // Dispara un envío de FTP real y ahora (Coil EnvioFTP, función Modbus
+    // 05, + el registro de tipo de mensaje) -- distinto de guardar la
+    // configuración de arriba (PUT .../ftp). No persiste nada en la base:
+    // no hay ningún campo que cambie, solo dos escrituras al equipo. Ver
+    // CONTEXTONuevo.md sección 3.3 y el comentario junto a
+    // SiteRegisterMap.CoilEnvioFtp/RegistroFtpTipoMensaje.
+    [HttpPost("{id:int}/ftp/enviar")]
+    public async Task<IActionResult> EnviarFtp(int id, [FromBody] EnviarMensajeRequest request)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(id);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        if (!await _siteConfigWriter.DispararEnvioFtpAsync(dispositivo, request.TipoMensaje))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó el envío de FTP.");
+        }
+
         return NoContent();
     }
 
@@ -216,7 +262,7 @@ public class DispositivosController : ControllerBase
     // Estado de alarmas: registro 15 (bits 0-4) + registro 29 (bit 0, IHM).
     // Reutiliza el último valor ya leído por el sondeo normal en vez de abrir
     // una conexión aparte -- requiere registros "Alarmas"/"Alarma IHM" (ver
-    // PlaceholderDeviceSeeder/MockDataSeeder). Polaridad (1 = activa) asumida,
+    // PlaceholderDeviceSeeder). Polaridad (1 = activa) asumida,
     // sin confirmar contra hardware real.
     [HttpGet("{id:int}/alarmas")]
     public async Task<ActionResult<AlarmasResponse>> GetAlarmas(int id)
@@ -360,12 +406,78 @@ public class DispositivosController : ControllerBase
             return BadRequest("Este registro es de solo lectura.");
         }
 
-        await _modbusWriter.EscribirAsync(registro.Dispositivo!, registro, request.Valor);
+        var sostenido = await _modbusWriter.EscribirAsync(registro.Dispositivo!, registro, request.Valor);
+        if (!sostenido)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway,
+                "El equipo no sostuvo el cambio (lo revirtió poco después de escribirlo).");
+        }
+        return NoContent();
+    }
+
+    // EXPERIMENTAL, a pedido: primer paso del flujo real de dos pasos para
+    // Fecha/Hora -- calcado del switch físico "Modificar"/"Guardar" de la
+    // UTD real. Entra en modo edición (candado 26 + Coil 11) sin escribir
+    // ningún campo. El frontend recién después de esto desbloquea los
+    // inputs de Fecha/Hora para editar. Ver IModbusWriter.EntrarModoEdicionFechaHoraAsync.
+    [HttpPost("{dispositivoId:int}/fecha-hora/modificar")]
+    public async Task<IActionResult> ModificarFechaHora(int dispositivoId)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        if (!await _modbusWriter.EntrarModoEdicionFechaHoraAsync(dispositivo))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó el modo edición.");
+        }
+
+        return NoContent();
+    }
+
+    // Segundo paso: escribe todos los campos editados en la sesión que
+    // abrió ModificarFechaHora de arriba, y sale del modo edición. Devuelve
+    // 502 con los nombres de los campos que no se sostuvieron si alguno
+    // revirtió -- mismo criterio "todo o nada honesto" que el resto de la
+    // app (nunca contesta "guardado OK" si en realidad no quedó).
+    [HttpPost("{dispositivoId:int}/fecha-hora/guardar")]
+    public async Task<IActionResult> GuardarFechaHora(int dispositivoId, [FromBody] GuardarFechaHoraRequest request)
+    {
+        var dispositivo = await _db.Dispositivos.Include(d => d.Registros).FirstOrDefaultAsync(d => d.Id == dispositivoId);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        var cambios = new List<(RegistroModbus Registro, double Valor)>();
+        foreach (var campo in request.Campos)
+        {
+            var registro = dispositivo.Registros.FirstOrDefault(r => r.Id == campo.RegistroId);
+            if (registro is null)
+            {
+                return NotFound($"El registro {campo.RegistroId} no existe en este dispositivo.");
+            }
+            cambios.Add((registro, campo.Valor));
+        }
+
+        var noSostenidos = await _modbusWriter.GuardarFechaHoraAsync(dispositivo, cambios);
+        if (noSostenidos.Count > 0)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway,
+                $"El equipo no sostuvo el cambio en: {string.Join(", ", noSostenidos)}.");
+        }
+
         return NoContent();
     }
 }
 
 public record EscribirValorRequest(double Valor);
+
+// Body de POST .../fecha-hora/guardar.
+public record CampoFechaHora(int RegistroId, double Valor);
+public record GuardarFechaHoraRequest(List<CampoFechaHora> Campos);
 
 public record DatosSitioRequest(
     string? Nsm,
@@ -391,6 +503,10 @@ public record FtpRequest(
     string? HoraEnvio,
     string? MinutoEnvio,
     int? TipoMensaje);
+
+// Body de POST .../ftp/enviar y .../sms/enviar -- 1 (UV) o 3 (Prueba),
+// igual que TipoMensaje de arriba.
+public record EnviarMensajeRequest(int TipoMensaje);
 
 public record AlarmasResponse(
     bool? Alimentacion,

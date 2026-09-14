@@ -18,16 +18,22 @@ public enum TipoRegistroSitio { String, UInt16, UInt32 }
 // primera dirección probada, no coincidía con lo escrito -- 250 sí).
     //
 // `ValidadorAdicional`: SiteConfigModbusIO ya descarta cualquier lectura
-// con caracteres no imprimibles, pero eso no alcanza para todos los casos
-// -- se confirmó con hardware real que el registro 442 (dentro del rango
-// declarado de FtpIpServidor, 431-443) es en realidad un contador interno
-// que sube solo (313, 314, 315...), no relleno en 0x00 como asumía
-// ModbusStringCodec. Enmascarado a 1 byte, esos valores caen en rango
-// imprimible igual (':', ';', etc.), así que sin un chequeo de formato
-// específico por campo esa lectura corrupta se aceptaba igual. Por ahora
-// solo IP de FTP tiene un formato lo bastante estricto como para validarlo
-// así -- el resto de los campos de texto no tienen un formato conocido
-// para chequear más allá de "es imprimible".
+// con caracteres no imprimibles, pero eso no alcanza para todos los casos.
+// Se probó primero exigirle formato IPv4 estricto a FtpIpServidor porque se
+// había confirmado con hardware real que el registro 442 (el último del
+// rango que documentaba el manual para este campo, 430-442) es en realidad
+// un contador interno que sube solo (313, 314, 315...), no relleno en
+// 0x00 como asumía ModbusStringCodec -- enmascarado a 1 byte, esos valores
+// caen en rango imprimible igual (':', ';', etc.). El problema: esa
+// "basura" cae en CUALQUIER lectura de una IP más corta que el campo (la
+// inmensa mayoría), así que exigir el formato completo terminaba
+// descartando literalmente todas las lecturas para siempre -- el campo
+// nunca se actualizaba en la app por más que se cambiara en la UTD física.
+// La solución real fue dejar ese registro 442 fuera del rango que se
+// escribe siempre de punta a punta: nunca fue parte del dato, es un
+// contador que pertenece al firmware (ver el comentario junto a
+// FtpIpServidor más abajo sobre cómo esto cambió con la escritura
+// dinámica y qué sigue pendiente ahí).
 // `ExcluirDeSondeoPasivo`: no se relee en el sondeo de fondo automático
 // (SiteConfigModbusIO.LeerCamposAsync, cada ~30s) -- solo se lee/escribe
 // cuando el usuario guarda explícitamente desde "Datos del sitio"
@@ -66,8 +72,104 @@ public static class SiteRegisterMap
     // cada guardado, en vez de depender de que alguien lo deje fijo a mano.
     public const int RegistroControlEscritura = 26;
 
-    private static readonly Regex Ipv4Regex =
-        new(@"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$", RegexOptions.Compiled);
+    // Encontrado en el proyecto Kinco original del Interrogador ("Kinco
+    // UTD v0512 Interrogador/HMI0/macro/modhrfecha.c" +.al), confirmado
+    // ahí mismo con el editor Kinco (no solo el archivo .al) -- la
+    // pantalla Fecha/Hora tiene su propio mecanismo de modo edición,
+    // separado del candado general de arriba. El botón "Modificar" de esa
+    // pantalla es un switch (Coil 11, 0X011) que cambia de texto según su
+    // propio estado -- NO son dos botones distintos, es el mismo: "Modificar"
+    // cuando está en 0, "Guardar" cuando pasa a 1. La macro modhrfecha
+    // (disparada por un ciclo periódico del Kinco, no por el toque en sí)
+    // hace `if(Boton==0) Param=1; if(Boton==1) Param=0;` -- Boton es ese
+    // mismo Coil 11, Param es este Holding Register 716 (modhrfecha.al). O
+    // sea: al ENTRAR en modo edición (Coil 11 pasa a 1) este registro baja
+    // a 0; al SALIR ("Guardar", Coil 11 vuelve a 0) sube a 1.
+    //
+    // EntrarModoEdicionFechaHoraAsync/SalirModoEdicionFechaHoraAsync
+    // (SiteConfigModbusIO) escriben los DOS: el Coil 11 de abajo (para
+    // replicar el toque físico real del switch "Modificar"/"Guardar", así
+    // la propia pantalla de la UTD queda mostrando el estado correcto si
+    // alguien la está mirando en persona) y este registro 716 directo
+    // (para no depender del ciclo periódico de la macro, que no es
+    // instantáneo -- si solo tocáramos el Coil, quedaría una ventana en la
+    // que 716 todavía no bajó a 0 mientras ya se intenta escribir Fecha/
+    // Hora). Los dos juntos, no uno solo.
+    public const int RegistroModoEdicionFechaHora = 716;
+
+    // El mismo Coil 11 (0X011) que describe el comentario de arriba --
+    // "Boton" en la macro modhrfecha. Se escribe además del registro 716,
+    // no en su lugar (ver ahí mismo por qué).
+    public const int CoilModificarFechaHora = 11;
+
+    // RegistroComandoEscritura (27, "WRITE" en macro escritura_lec.c/.al,
+    // holding register al lado del 26) -- SIN USAR. Se probó como pulso de
+    // "confirmar" alrededor del modo edición de Fecha/Hora y no cambió
+    // nada: el revert de Fecha/Hora no es por falta de confirmación sino
+    // porque el PLC pisa esos registros con su reloj real cada ciclo (ver
+    // comentario en SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync). Se
+    // deja documentado porque es un registro real del proyecto Kinco, por
+    // si en algún momento aparece un uso concreto para él.
+    public const int RegistroComandoEscritura = 27;
+
+    // CONTEXTONuevo.md, sección 3.3: "EnvioFTP (sin implementar) | 27* | 28
+    // | Bit | *sin confirmar". CONFIRMADO además con el proyecto Kinco real
+    // (no solo el manual): la pantalla "32:FTP" tiene un componente Bit
+    // ("BL6") configurado en PLC0:0X:28 -- con el mismo ajuste -1 que el
+    // resto del mapa (cruzado también contra IP/Usuario/Contraseña/
+    // Carpeta/Hora/Minuto de esta misma pantalla, todos coincidiendo con
+    // lo ya codificado acá), la dirección real es 27. Sigue sin probarse
+    // el COMPORTAMIENTO (si hace falta un pulso o alcanza con dejarlo en
+    // 1) porque no se llegó a ver la macro que lo usa. Es un Coil (0X),
+    // tabla de direcciones distinta de RegistroComandoEscritura de arriba
+    // aunque casualmente comparten el número 27 -- no es el mismo
+    // registro, no hay colisión real.
+    // DispararEnvioFtpAsync (SiteConfigModbusIO) lo pulsa (1 y de vuelta a
+    // 0) asumiendo que se comporta como un botón físico momentáneo. Si al
+    // probar en campo no dispara el envío real, ver primero
+    // RegistroFtpTipoMensaje más abajo -- sin ese valor puesto, el equipo
+    // puede estar ignorando el pulso por no saber qué mandar.
+    public const int CoilEnvioFtp = 27;
+
+    // CONTEXTONuevo.md, sección 3.4: "EnvioSMS (sin implementar) | 25* | 26
+    // | Bit | *sin confirmar" -- mismo caveat que CoilEnvioFtp de arriba,
+    // pero sin la confirmación cruzada con el proyecto Kinco real todavía
+    // (dirección por analogía con el patrón de FTP, -1 sobre el manual).
+    // DispararEnvioSmsAsync (SiteConfigModbusIO) lo pulsa igual que el de
+    // FTP.
+    public const int CoilEnvioSms = 25;
+
+    // CONFIRMADO con el proyecto Kinco real: la pantalla "32:FTP" tiene un
+    // componente Number ("NI1", rango Min=1 Max=3, 16-bit unsigned)
+    // configurado en PLC0:4X:25 -- el MISMO rango que usa esta app para
+    // "Tipo de mensaje" (1 = UV, 3 = Prueba). Con el ajuste -1 de siempre,
+    // la dirección real es 24. Esto es lo que CONTEXTONuevo.md documentaba
+    // como "kID2 (sin implementar)" por analogía -- ya no es una analogía,
+    // es la dirección real de FtpTipoMensaje.
+    //
+    // Deliberadamente FUERA de `Campos` de abajo (no se lee/reconfirma
+    // como el resto de la configuración de FTP): a diferencia de IP/
+    // Usuario/etc., esto no es algo que se "guarda" -- es un valor que se
+    // manda junto con el pulso del Coil en el momento de enviar (ver
+    // DispararEnvioFtpAsync), calcado del propio flujo físico (elegís el
+    // tipo, apretás enviar). Probablemente explique por qué el pulso solo
+    // al Coil no alcanzaba: el equipo nunca se enteraba de QUÉ tipo de
+    // mensaje mandar.
+    public const int RegistroFtpTipoMensaje = 24;
+
+    // Análogo de RegistroFtpTipoMensaje para SMS ("kID (sin implementar)"
+    // en CONTEXTONuevo.md sección 3.4, manual 24 -> real 23) -- mismo
+    // patrón esperado por analogía con FTP, todavía sin una captura del
+    // proyecto Kinco que lo confirme directo como con FTP.
+    public const int RegistroSmsTipoMensaje = 23;
+
+    // Nombres de RegistroModbus para Fecha/Hora -- deben coincidir con las
+    // claves de ModbusPollingService.CamposReloj. Las direcciones reales
+    // viven en FechaHoraRegistros.cs (confirmadas con hardware real), no
+    // acá. Usado para decidir cuándo aplicar el modo edición de arriba en
+    // RealModbusWriter.
+    public static readonly IReadOnlySet<string> CamposFechaHora =
+        new HashSet<string> { "Día", "Mes", "Año", "Hora", "Minutos", "Segundos" };
 
     // Mismo formato que valida el frontend (FichaSitio.jsx): 3-4 letras +
     // 6 dígitos de fecha + 3 caracteres de homoclave.
@@ -119,10 +221,39 @@ public static class SiteRegisterMap
         new CampoSitio(nameof(Dispositivo.SmsHoraEnvio), 131, TipoRegistroSitio.UInt16),
         new CampoSitio(nameof(Dispositivo.SmsMinutoEnvio), 132, TipoRegistroSitio.UInt16),
 
-        new CampoSitio(nameof(Dispositivo.FtpIpServidor), 430, TipoRegistroSitio.String, 13, Ipv4Regex.IsMatch),
-        new CampoSitio(nameof(Dispositivo.FtpUsuario), 148, TipoRegistroSitio.String, 17),
-        new CampoSitio(nameof(Dispositivo.FtpContrasena), 183, TipoRegistroSitio.String, 17),
-        new CampoSitio(nameof(Dispositivo.FtpCarpeta), 198, TipoRegistroSitio.String, 17),
+        // Sin tope de largo fijo a pedido (el texto real de estos 4 campos
+        // varía caso a caso) -- EscribirCampoAsync ahora escribe dinámico:
+        // solo los registros que hacen falta para el valor de cada
+        // guardado (su largo + 1 registro en 0 que lo termina), nunca el
+        // rango completo de punta a punta. Por eso LongitudRegistros acá ya
+        // NO es "cuánto mide el campo" sino un TECHO de seguridad -- el
+        // máximo hasta donde puede llegar a escribir un valor largo sin
+        // pisar el siguiente campo conocido (con margen justo: dirección
+        // del siguiente campo menos la de este). El manual documentaba 17
+        // parejo para Usuario/Contraseña/Carpeta, pero eso ya alcanzaba a
+        // pisar 2 registros de Carpeta si se escribía una Contraseña de 16-
+        // 17 caracteres (183+17=200, Carpeta empieza en 198) -- un bug real
+        // que existía desde antes de este cambio, con el escritor viejo
+        // (que sí rellenaba con ceros el rango completo en cada guardado,
+        // sin importar el largo real). FtpIpServidor es el único sin un
+        // campo conocido después para acotarlo -- 40 le da margen bien
+        // sobrado sobre casos reales probados (ej. una URL de 31
+        // caracteres), pero más allá de eso es territorio no confirmado
+        // con hardware real.
+        //
+        // OJO conocido: un valor de 12+ caracteres hace que el registro de
+        // cierre (el 0 que marca dónde termina el texto) caiga justo en el
+        // 442 o después -- y el 442 es el contador interno del firmware
+        // (ver comentario grande de ValidadorAdicional más arriba) que el
+        // equipo sigue pisando solo aunque nosotros lo hayamos dejado en 0
+        // al escribir. Puede volver a aparecer basura al final de una IP
+        // larga por esto -- no es lo mismo que el bug ya resuelto (ese
+        // pasaba SIEMPRE, este solo con 12+ caracteres), pero sigue siendo
+        // el mismo registro corrupto de fondo.
+        new CampoSitio(nameof(Dispositivo.FtpIpServidor), 430, TipoRegistroSitio.String, 40),
+        new CampoSitio(nameof(Dispositivo.FtpUsuario), 148, TipoRegistroSitio.String, 35), // hasta 182; Contraseña empieza en 183
+        new CampoSitio(nameof(Dispositivo.FtpContrasena), 183, TipoRegistroSitio.String, 15), // hasta 197; Carpeta empieza en 198
+        new CampoSitio(nameof(Dispositivo.FtpCarpeta), 198, TipoRegistroSitio.String, 40), // hasta 237; Hora de envío empieza en 238
         // El manual dice "String 11"/"String 15 caracteres" para estos dos
         // (copiado por error de Latitud/Longitud, un par de filas arriba en
         // la misma tabla) -- confirmado con hardware real que en realidad

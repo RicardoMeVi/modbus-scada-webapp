@@ -261,7 +261,13 @@ public static class SiteConfigModbusIO
     // grabado. Si no confirma, no tiene caso intentar escribir los campos:
     // la UTD todavía tiene el control y los pisaría igual que antes de
     // conocer este registro.
-    private static async Task<bool> TomarControlEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    //
+    // Public (no solo para EscribirCamposAsync de acá abajo): RealModbusWriter
+    // también lo usa para Fecha/Hora y el control genérico de registros
+    // (RegistroControl.jsx) -- esas escrituras pasaban por afuera de este
+    // candado y corrían el mismo riesgo de "confirma al toque pero revierte"
+    // que ya se había resuelto acá para Datos del sitio/SMS/FTP.
+    public static async Task<bool> TomarControlEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
     {
         try
         {
@@ -288,8 +294,9 @@ public static class SiteConfigModbusIO
     // Best-effort: si esto falla (ej. el equipo se desconectó justo
     // después de escribir los campos), no hay mucho más que hacer acá --
     // ya se registra el warning, y el próximo guardado vuelve a intentar
-    // tomar el control desde cero.
-    private static async Task DevolverControlEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    // tomar el control desde cero. Public por el mismo motivo que
+    // TomarControlEscrituraAsync arriba.
+    public static async Task DevolverControlEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
     {
         try
         {
@@ -299,6 +306,155 @@ public static class SiteConfigModbusIO
         {
             logger.LogWarning(ex, "No se pudo devolver el control de escritura a la UTD (registro {Direccion}) del dispositivo {Nombre}",
                 SiteRegisterMap.RegistroControlEscritura, dispositivo.Nombre);
+        }
+    }
+
+    // SIN USAR -- versión intermedia descartada. Pulsaba el Coil 11 DESPUÉS
+    // de escribir el campo (prender, pausa, apagar), sin tocar el registro
+    // 716, imitando el pulso de EnvioSMS/EnvioFTP. Reemplazada por el par
+    // Entrar/SalirModoEdicionFechaHoraAsync de abajo, que SÍ están en uso
+    // (ver RealModbusWriter.EntrarModoEdicionFechaHoraAsync/
+    // GuardarFechaHoraAsync, v3): el usuario confirmó que en el equipo
+    // físico real el botón "Modificar"→"OK" se sostiene hasta que se
+    // aprieta "OK", no un pulso corto -- y que la macro Kinco liga ese
+    // texto al registro 716, no solo al Coil 11 (ver comentario grande en
+    // SiteRegisterMap.RegistroModoEdicionFechaHora).
+    public static async Task PulsarModificarFechaHoraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        try
+        {
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, true);
+            await Task.Delay(EsperaCorta);
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo pulsar el Coil 'Modificar' Fecha/Hora ({Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
+        }
+    }
+
+    // EN USO (v3) -- llamado desde RealModbusWriter.EntrarModoEdicionFechaHoraAsync
+    // (botón "Modificar" de la app). El switch "Modificar" de esa pantalla
+    // en el proyecto Kinco (Coil 11) hace que una macro ponga el Holding
+    // Register 716 en 0 al entrar y en 1 al salir (ver comentario grande en
+    // SiteRegisterMap junto a RegistroModoEdicionFechaHora). Esto envuelve
+    // toda la sesión de edición de Fecha/Hora (prender acá, escribir los
+    // campos en GuardarFechaHoraAsync, apagar en SalirModoEdicionFechaHoraAsync)
+    // sostenido, replicando que en el equipo físico real el botón se queda
+    // en "OK" hasta que se aprieta "OK" -- no un pulso corto.
+    //
+    // OJO: esto por sí solo NO alcanza para que un cambio de Fecha/Hora
+    // persista contra la UTD real -- el PLC re-escribe los registros
+    // 699-704 con su reloj real cada ciclo y pisa lo que mandemos (probado
+    // a fondo: los valores revierten a la fecha/hora actual en ~1-2s). En
+    // el simulador de Kinco sí persiste, así que la parte HMI está bien;
+    // falta que en la UTD saquen esa condición del PLC. Best-effort a
+    // propósito -- si 716 no responde, no aborta la escritura del campo.
+    public static async Task EntrarModoEdicionFechaHoraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        // Coil 11 primero (replica el toque físico real del switch
+        // "Modificar" -- ver comentario en SiteRegisterMap.CoilModificarFechaHora
+        // sobre por qué se escriben los dos), registro 716 después para no
+        // depender de que la macro ya haya corrido su ciclo.
+        try
+        {
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo activar el Coil 'Modificar' Fecha/Hora ({Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
+        }
+
+        try
+        {
+            await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroModoEdicionFechaHora, 0);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo entrar en modo edición de Fecha/Hora (registro {Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
+        }
+    }
+
+    // EN USO (v3) -- llamado desde RealModbusWriter.GuardarFechaHoraAsync
+    // (botón "Guardar"/"OK" de la app), después de escribir los campos.
+    // Simétrico al de arriba: Coil 11 a false ("OK", vuelve a mostrar
+    // "Modificar") y registro 716 de vuelta a 1.
+    public static async Task SalirModoEdicionFechaHoraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        try
+        {
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo desactivar el Coil 'Modificar' Fecha/Hora ({Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
+        }
+
+        try
+        {
+            await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroModoEdicionFechaHora, 1);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo salir del modo edición de Fecha/Hora (registro {Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
+        }
+    }
+
+    // Dispara un envío de FTP real y ahora -- distinto de guardar la
+    // configuración de FTP (EscribirCamposAsync de arriba, IP/usuario/
+    // contraseña/carpeta/horario). Ver DispararEnvioAsync (compartido con
+    // SMS) y SiteRegisterMap.CoilEnvioFtp/RegistroFtpTipoMensaje.
+    public static Task<bool> DispararEnvioFtpAsync(IModbusMaster master, Dispositivo dispositivo, ushort tipoMensaje, ILogger logger) =>
+        DispararEnvioAsync(master, dispositivo, SiteRegisterMap.RegistroFtpTipoMensaje, SiteRegisterMap.CoilEnvioFtp, tipoMensaje, "FTP", logger);
+
+    // Simétrico a DispararEnvioFtpAsync -- ver SiteRegisterMap.CoilEnvioSms/RegistroSmsTipoMensaje.
+    public static Task<bool> DispararEnvioSmsAsync(IModbusMaster master, Dispositivo dispositivo, ushort tipoMensaje, ILogger logger) =>
+        DispararEnvioAsync(master, dispositivo, SiteRegisterMap.RegistroSmsTipoMensaje, SiteRegisterMap.CoilEnvioSms, tipoMensaje, "SMS", logger);
+
+    // Compartido entre FTP y SMS: toma el control de escritura igual que
+    // cualquier otro guardado (mismo candado, sección "Consideraciones de
+    // seguridad" del manual), escribe el tipo de mensaje (1 = UV, 3 =
+    // Prueba -- confirmado con el proyecto Kinco real para FTP, ver
+    // RegistroFtpTipoMensaje) y recién ahí pulsa el Coil de envío (1,
+    // pausa corta, 0 de vuelta) -- ver el comentario junto a cada Coil* en
+    // SiteRegisterMap sobre por qué es un pulso y no un estado fijo. El
+    // orden importa: si el equipo lee el tipo de mensaje al ver subir el
+    // Coil, escribirlo después no serviría de nada. Sin relectura de
+    // confirmación de ninguno de los dos (a diferencia de los campos de
+    // texto/número): ni un Coil que vuelve a 0 solo ni un "tipo de
+    // mensaje" efímero tienen un valor "esperado" contra el cual comparar
+    // como si fueran datos guardados -- el éxito acá es que ninguna de las
+    // escrituras haya tirado excepción, nada más.
+    private static async Task<bool> DispararEnvioAsync(
+        IModbusMaster master, Dispositivo dispositivo, int registroTipoMensaje, int coilEnvio, ushort tipoMensaje, string etiqueta, ILogger logger)
+    {
+        if (!await TomarControlEscrituraAsync(master, dispositivo, logger))
+        {
+            return false;
+        }
+
+        try
+        {
+            await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)registroTipoMensaje, tipoMensaje);
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)coilEnvio, true);
+            await Task.Delay(EsperaCorta);
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)coilEnvio, false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo disparar el envío de {Etiqueta} (Coil {Direccion}) del dispositivo {Nombre}",
+                etiqueta, coilEnvio, dispositivo.Nombre);
+            return false;
+        }
+        finally
+        {
+            await DevolverControlEscrituraAsync(master, dispositivo, logger);
         }
     }
 
@@ -350,7 +506,34 @@ public static class SiteConfigModbusIO
 
         if (campo.Tipo == TipoRegistroSitio.String)
         {
-            var registros = ModbusStringCodec.PackAscii((string)valorActual, campo.LongitudRegistros);
+            // Sin tope de largo fijo (a pedido, campos de FTP): el texto
+            // real varía caso a caso, corto o largo, y no hay forma de
+            // saberlo de antemano. En cambio, LA ESCRITURA ES DINÁMICA --
+            // solo se tocan los registros que hacen falta para ESTE valor
+            // (su largo + 1 registro en 0 que lo termina), nunca los
+            // LongitudRegistros completos de punta a punta como antes. Así:
+            //   - un valor corto nunca pisa el campo vecino (antes sí: se
+            //     escribían ceros de relleno hasta el techo entero aunque
+            //     el texto real fuera corto, y ese relleno podía llegar a
+            //     invadir el siguiente campo si el techo estaba mal puesto);
+            //   - un valor largo solo avanza tanto como realmente necesita,
+            //     hasta el techo de seguridad (`campo.LongitudRegistros`,
+            //     elegido en SiteRegisterMap para no llegar a pisar el
+            //     siguiente campo CONOCIDO -- ver comentario ahí sobre el
+            //     margen real entre cada dirección).
+            // `dispositivo` (y lo que se persiste después en la base) se
+            // actualiza si hizo falta truncar al techo, para que quede
+            // reflejando lo mismo que de verdad entró en el equipo --
+            // ConfirmarCampoAsync compara contra esto mismo.
+            var texto = (string)valorActual;
+            if (texto.Length > campo.LongitudRegistros)
+            {
+                texto = texto[..campo.LongitudRegistros];
+                propiedad.SetValue(dispositivo, texto);
+            }
+
+            int cantidadAEscribir = Math.Min(texto.Length + 1, campo.LongitudRegistros);
+            var registros = ModbusStringCodec.PackAscii(texto, cantidadAEscribir);
             await master.WriteMultipleRegistersAsync(dispositivo.SlaveId, (ushort)campo.Direccion, registros);
         }
         else if (campo.Tipo == TipoRegistroSitio.UInt32)
