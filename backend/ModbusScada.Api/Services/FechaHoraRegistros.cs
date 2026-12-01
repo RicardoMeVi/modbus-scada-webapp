@@ -4,22 +4,29 @@ using ModbusScada.Api.Models;
 
 namespace ModbusScada.Api.Services;
 
-// Direcciones confirmadas con HARDWARE REAL (el usuario las probó a mano,
-// leyendo en vivo y comparando contra la pantalla física de la UTD -- ver
-// también CONTEXTONuevo.md/PENDIENTES): Día=699, Mes=700, Año=701,
-// Hora=702, Minutos=703, Segundos=704, un bloque consecutivo.
+// Día=699, Mes=700, Año=701, Hora=702, Minutos=704, Segundos=706 --
+// confirmados con hardware real el 2026-10-13: con el entorno de prueba
+// limpio (después de un reinicio de la PC -- ver nota sobre el estado del
+// puerto COM3 más abajo) se leyó el rango 699-710 dos veces seguidas con
+// unos segundos de diferencia: 704 se queda igual (cambia una vez por
+// minuto, es Minutos) y 706 avanza rápido entre una lectura y la otra
+// (cambia todo el tiempo, es Segundos). El reporte del usuario con fotos de
+// la UTD física confirmó el bug exacto que predice esto: con el mapeo
+// viejo (Minutos=705, Segundos=704) editar "Minutos" en la app no se veía
+// reflejado en ningún lado, y editar "Segundos" aparecía en el campo
+// MINUTOS de la pantalla física -- exactamente lo que pasa si 705 es un
+// registro sin uso y 704 es el Minutos real.
 //
-// OJO -- intento de corrección descartado: el proyecto Kinco real (pantalla
-// "21:Fecha Hora", componentes NI6-NI11) muestra direcciones CRUDAS
-// 700/701/702/703/705/707 para Día/Mes/Año/Hora/Minutos/Segundos -- con el
-// mismo ajuste -1 que se usa en el resto del mapa de sitio, eso daría
-// Minutos=704 y Segundos=706 en vez de 703/704. Se probó ese cambio y el
-// usuario confirmó que la lectura empeoró (antes SÍ leía bien) -- así que
-// el ajuste -1 uniforme NO aplica igual para estos dos campos en
-// particular (a diferencia de Día/Mes/Año/Hora, donde sí coincide). No se
-// sabe todavía por qué esos dos widgets del proyecto Kinco no siguen el
-// mismo patrón -- se vuelve a lo confirmado con hardware real hasta
-// entender esa diferencia.
+// El comentario viejo de acá abajo (ya no aplica) descartaba este mismo
+// mapeo dos veces en 2026-09 diciendo que "la lectura empeora" con
+// 704/706 -- no se pudo reproducir esta vez. La hipótesis más probable,
+// dado todo lo investigado el 2026-10-13: esas pruebas de 2026-09 corrían
+// contra un puerto COM3/adaptador RS-485 con estado acumulado corrupto de
+// tantos procesos matados a la fuerza sin soltar el puerto -- un reinicio
+// de la PC durante esta sesión hizo que escrituras que antes revertían en
+// 1-3 segundos (confirmado con un log de alta resolución) se sostuvieran
+// sin revertir. No se puede descartar del todo que vuelva a pasar, pero ya
+// no hay evidencia de hardware real en contra de 704/706 específicamente.
 public static class FechaHoraRegistros
 {
     public static readonly (string Nombre, int Direccion)[] Mapa =
@@ -28,8 +35,8 @@ public static class FechaHoraRegistros
         ("Mes", 700),
         ("Año", 701),
         ("Hora", 702),
-        ("Minutos", 703),
-        ("Segundos", 704),
+        ("Minutos", 704),
+        ("Segundos", 706),
     };
 
     public static void AsegurarDirecciones(AppDbContext db)

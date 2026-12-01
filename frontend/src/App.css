@@ -182,6 +182,81 @@
   border-color: rgba(220, 38, 38, 0.3);
 }
 
+.estado-pill.neutral {
+  color: var(--text);
+  opacity: 0.7;
+}
+
+/* Indicador de USB del topbar (memoria conectada a la notebook, no a la
+   UTD) -- pill igual a estado-pill/en-linea, con un menú desplegable
+   propio para no obligar a entrar a la pantalla Bitácora solo para
+   guardar/expulsar. */
+.indicador-usb {
+  position: relative;
+}
+
+.usb-pill {
+  cursor: pointer;
+  font: inherit;
+}
+
+.usb-menu {
+  /* Portal a document.body (ver IndicadorUsb.jsx) -- top/right en píxeles
+     los pone React inline, calculados desde el rect real del botón. Con
+     "fixed" (no "absolute") no depende de ningún ancestro, así que el
+     "overflow: hidden" del topbar (TopbarLines) no lo recorta. */
+  position: fixed;
+  z-index: 50;
+  min-width: 220px;
+  padding: 0.5rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+}
+
+.usb-menu-titulo {
+  padding: 0.35rem 0.6rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  opacity: 0.6;
+}
+
+.usb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.55rem 0.6rem;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.usb-menu-item:hover:not(:disabled) {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.usb-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.usb-menu-vacio {
+  margin: 0;
+  padding: 0.4rem 0.6rem 0.5rem;
+  font-size: 0.82rem;
+  opacity: 0.7;
+}
+
 /* Layout general: sidebar + contenido */
 
 .layout {
@@ -838,6 +913,7 @@
   gap: 0.3rem;
   min-width: 0;
 }
+
 
 .estado-tarjeta-label {
   font-weight: 600;

@@ -74,8 +74,6 @@ export function FichaFechaHora({ registros, lecturas }) {
   const [campos, setCampos] = useState({});
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
-  // Qué campos tocó el usuario de verdad -- solo esos se mandan al guardar.
-  const [camposEditados, setCamposEditados] = useState(() => new Set());
   // Input nativo de fecha oculto: el ícono de calendario solo abre el
   // selector del sistema operativo/navegador (showPicker), no se muestra el
   // input en sí -- así no hay que mantener un date picker propio.
@@ -87,13 +85,23 @@ export function FichaFechaHora({ registros, lecturas }) {
   // escritura y "revertir" visualmente el cambio que se acaba de confirmar.
   const ultimaEscrituraRef = useRef(null);
 
-  // Muestra el último valor leído del equipo tal cual, sin inventar el
-  // paso del tiempo entre lecturas (antes había un "reloj visual" que
-  // sumaba segundos localmente para que se viera tiquetear como en el
-  // panel físico -- sacado a propósito: todavía no se sabe cómo incrementa
-  // su propio reloj la UTD real, así que hasta confirmarlo es mejor
-  // mostrar el dato crudo que una animación que podría no corresponder con
-  // el comportamiento real del equipo).
+  // Reloj visual, SOLO para "Segundos": confirmado con hardware real
+  // (2026-10-13, log de alta resolución) que ese registro sí incrementa de
+  // verdad una vez por segundo -- antes se mostraba el dato crudo nomás
+  // (sin inventar el paso del tiempo entre lecturas) porque no se sabía si
+  // el reloj real de la UTD incrementaba así. Con eso ya confirmado, tiene
+  // sentido tiquetear localmente entre una lectura real y la otra en vez
+  // de saltar de golpe (ej. 55 a 58) cuando el polling tarda más de un
+  // segundo en traer el próximo valor. Minutos/Hora/etc. siguen mostrando
+  // el dato crudo tal cual -- a pedido, solo Segundos tiquetea.
+  const segundosBaseRef = useRef(null); // { valor, momento }
+  const [, forzarRenderReloj] = useState(0);
+
+  useEffect(() => {
+    if (editando) return;
+    const intervalo = setInterval(() => forzarRenderReloj((n) => n + 1), 1000);
+    return () => clearInterval(intervalo);
+  }, [editando]);
 
   useEffect(() => {
     if (editando) return;
@@ -108,12 +116,34 @@ export function FichaFechaHora({ registros, lecturas }) {
 
       if (lectura && esConfirmacionFresca) {
         valorReal[clave] = lectura.valor ?? lectura.Valor;
+        // `momento` usa el timestamp con el que el servidor marcó la
+        // lectura (cuándo se leyó el registro de verdad), no cuándo llegó
+        // al navegador -- usar Date.now() acá hacía que la variación de
+        // latencia de red/SignalR (jitter) se metiera en la base del
+        // reloj visual, haciendo que a veces "subiera lento" o incluso
+        // pareciera retroceder un segundo al resincronizar.
+        if (clave === "segundos" && timestamp && !Number.isNaN(timestamp.getTime())) {
+          segundosBaseRef.current = { valor: Number(lectura.valor ?? lectura.Valor), momento: timestamp.getTime() };
+        }
       }
     }
 
     setCampos((prev) => ({ ...prev, ...valorReal }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editando, lecturas]);
+
+  // Valor a mostrar en pantalla: igual a `campos[clave]` para todo excepto
+  // Segundos fuera de modo edición, que se calcula sumando los segundos
+  // reales transcurridos desde la última lectura confirmada (ver
+  // segundosBaseRef arriba). `campos.segundos` en sí no se toca -- sigue
+  // siendo el dato crudo, es solo la UI la que interpola.
+  function valorMostrado(clave) {
+    if (clave !== "segundos" || editando || segundosBaseRef.current === null) {
+      return campos[clave] ?? "";
+    }
+    const transcurridos = Math.floor((Date.now() - segundosBaseRef.current.momento) / 1000);
+    return String((segundosBaseRef.current.valor + transcurridos) % 60);
+  }
 
   const maxDia = diasEnMes(campos.anio, campos.mes);
   const diaInvalido = campos.dia !== "" && campos.dia !== undefined && Number(campos.dia) > maxDia;
@@ -122,7 +152,6 @@ export function FichaFechaHora({ registros, lecturas }) {
 
   function actualizarCampo(clave, valor, min, max, maxDigitos) {
     setEstado(null);
-    setCamposEditados((prev) => new Set(prev).add(clave));
 
     const digitos = valor.replace(/\D/g, "");
     if (digitos === "") {
@@ -147,7 +176,6 @@ export function FichaFechaHora({ registros, lecturas }) {
     if (!valorFecha) return;
     const [anio, mes, dia] = valorFecha.split("-").map(Number);
     setEstado(null);
-    setCamposEditados((prev) => new Set(prev).add("anio").add("mes").add("dia"));
     setCampos((prev) => ({ ...prev, anio: String(anio), mes: String(mes), dia: String(dia) }));
   }
 
@@ -168,15 +196,25 @@ export function FichaFechaHora({ registros, lecturas }) {
     }
   }
 
-  // Paso 2: escribe todo lo editado de una sola vez y sale del modo
-  // edición -- el equipo sale del modo edición pase lo que pase (lo haga
-  // bien o no el backend, ver GuardarFechaHoraAsync), así que acá también
-  // se vuelve a bloquear los campos sin importar el resultado.
+  // Paso 2: escribe todos los campos de una sola vez (no solo los que el
+  // usuario tocó) y sale del modo edición -- `campos` ya tiene el valor
+  // real vigente de los que no se editaron (quedó cargado antes de entrar
+  // en modo edición, ver el useEffect de arriba), así que mandar el bloque
+  // completo no pisa nada con basura. Se manda así a propósito, no filtrado
+  // por edición: el backend (EscribirCamposContiguosAsync) junta Día-
+  // Segundos en un solo frame Modbus cuando las direcciones son contiguas
+  // -- eso requiere los 6 valores juntos, igual que probablemente hace el
+  // Interrogador portátil físico (componente de fecha/hora bindeado como
+  // un bloque, no campo por campo).
+  //
+  // El equipo sale del modo edición pase lo que pase (lo haga bien o no el
+  // backend, ver GuardarFechaHoraAsync), así que acá también se vuelve a
+  // bloquear los campos sin importar el resultado.
   async function guardar() {
     if (hayErrores || !dispositivoId) return;
 
     const camposAEnviar = CAMPOS
-      .filter(({ clave }) => camposEditados.has(clave) && campos[clave] !== "")
+      .filter(({ clave }) => campos[clave] !== "" && campos[clave] !== undefined)
       .map(({ nombre, clave }) => {
         const registro = registroPorNombre[nombre];
         return registro ? { registroId: registro.id, valor: Number(campos[clave]) } : null;
@@ -193,7 +231,6 @@ export function FichaFechaHora({ registros, lecturas }) {
       setEstado("error");
     } finally {
       setEditando(false);
-      setCamposEditados(new Set());
       setGuardando(false);
     }
   }
@@ -233,7 +270,7 @@ export function FichaFechaHora({ registros, lecturas }) {
                   type="text"
                   inputMode="numeric"
                   className={invalido ? "campo-invalido" : undefined}
-                  value={campos[clave] ?? ""}
+                  value={valorMostrado(clave)}
                   disabled={guardando || !editando}
                   onChange={(e) => actualizarCampo(clave, e.target.value, min, max, maxDigitos)}
                 />

@@ -94,6 +94,12 @@ async function armarLibro(reporte, t) {
   hojaConfig.addRows([
     { campo: t("reporte.nombre"), valor: reporte.nombre },
     { campo: t("reporte.generadoEn"), valor: new Date(reporte.generadoEn).toLocaleString() },
+    {
+      campo: t("reporte.configuracionConfirmadaEn"),
+      valor: reporte.configuracionSitioLeidaEn
+        ? new Date(reporte.configuracionSitioLeidaEn).toLocaleString()
+        : t("comun.sinDato"),
+    },
     { campo: t("reporte.tipoConexion"), valor: reporte.conexion === 1 ? "RTU" : "TCP" },
     { campo: t("reporte.puerto"), valor: reporte.puerto },
     { campo: t("reporte.puertoSerial"), valor: reporte.puertoSerial },

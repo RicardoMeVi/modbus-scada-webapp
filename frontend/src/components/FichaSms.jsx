@@ -4,7 +4,7 @@ import { actualizarSms, enviarSms as enviarSmsApi } from "../api";
 import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
-import { useAlarmas } from "../hooks/useAlarmas";
+import { useAlarmas, estadoAlarma } from "../hooks/useAlarmas";
 
 const CLAVES_CAMPOS = ["numero", "horaEnvio", "minutoEnvio", "tipoMensaje"];
 
@@ -35,7 +35,7 @@ function camposIguales(a, b) {
 // reutiliza para que todos los indicadores digan siempre lo mismo.
 export function FichaSms({ dispositivo, conectado }) {
   const { t } = useTranslation();
-  const alarmas = useAlarmas(dispositivo.id);
+  const alarmas = useAlarmas(dispositivo.id, conectado);
   const [campos, setCampos] = useState(() => camposDesde(dispositivo, conectado));
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -63,6 +63,18 @@ export function FichaSms({ dispositivo, conectado }) {
 
   const envioCompleto =
     tipoMensajeValido && numeroValido && campos.horaEnvio !== "" && campos.minutoEnvio !== "";
+
+  // El botón "Enviar" confirma que la UTD aceptó el comando por Modbus,
+  // pero el SMS de verdad sale recién cuando el Mobicon (el módulo
+  // GSM/GPRS del sitio, sin relación con los registros de la UTD -- ver
+  // CONTEXTONuevo.md sección 2) termina de conectarse a la red después de
+  // prender -- el usuario lo confirmó con hardware real: "enviado" en la
+  // app no significa que ya salió. Mientras esas dos tarjetas de abajo no
+  // digan "Conectado", deshabilitar el envío para no mandarlo a una cola
+  // que puede tardar o perderse sin que la app se entere.
+  const gsmConectado = estadoAlarma(alarmas, "gsmConectado") === "ok";
+  const gprsConectado = estadoAlarma(alarmas, "gprsConectado") === "ok";
+  const radiosListos = gsmConectado && gprsConectado;
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
@@ -215,8 +227,16 @@ export function FichaSms({ dispositivo, conectado }) {
           <button
             type="button"
             className="ficha-sitio-guardar"
-            disabled={!envioCompleto}
-            title={envioCompleto ? undefined : t("sms.completaCampos")}
+            disabled={!envioCompleto || editando || !radiosListos}
+            title={
+              !envioCompleto
+                ? t("sms.completaCampos")
+                : editando
+                  ? t("sms.cambiosSinGuardar")
+                  : !radiosListos
+                    ? t("sms.esperandoGsmGprs")
+                    : undefined
+            }
             onClick={enviarSms}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

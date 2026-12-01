@@ -54,8 +54,6 @@
     "sitiosConfigurados": "Sitios configurados",
     "sitioPrincipal": "Sitio principal",
     "lecturasEnVivo": "Lecturas en vivo",
-    "encendido": "Encendido",
-    "apagado": "Apagado",
     "sinConexionAviso": "No se están recibiendo datos del equipo todavía.",
     "sinConexionBoton": "Configurar conexión"
   },
@@ -87,7 +85,7 @@
     "sinPuertos": "Windows no detecta ningún puerto COM conectado ahora mismo.",
     "listaActualizada": "Lista de puertos actualizada.",
     "listaError": "No se pudo actualizar la lista de puertos.",
-    "toastOk": "Conexión guardada correctamente.",
+    "toastOk": "Configuración de conexión guardada. Esto no confirma que el equipo esté respondiendo todavía.",
     "toastError": "No se pudo guardar. Intentá de nuevo.",
     "bloqueadoConectado": "El equipo ya está conectado y respondiendo. Para cambiar el puerto, primero desconectalo."
   },
@@ -101,6 +99,8 @@
     "enviarBoton": "Enviar mensaje",
     "enviando": "Enviando",
     "completaCampos": "Completá el número y la hora de envío automático para poder enviar.",
+    "cambiosSinGuardar": "Guardá los cambios antes de enviar: el mensaje de prueba usa el número ya guardado, no el que estás editando.",
+    "esperandoGsmGprs": "Esperá a que el Mobicon conecte GSM y GPRS (tarjetas de abajo) antes de enviar.",
     "toastGuardadoOk": "Configuración de SMS guardada correctamente.",
     "toastEnviado": "Mensaje enviado correctamente.",
     "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
@@ -156,10 +156,20 @@
     "titulo": "Medidores"
   },
   "registros": {
-    "nivelTanque": "Nivel del tanque",
-    "bomba": "Bomba",
     "caudalInstantaneo": "Caudal instantáneo",
     "totalizado": "Totalizado"
+  },
+  "usb": {
+    "detectada": "USB detectada",
+    "sinDetectar": "Sin USB",
+    "sinDato": "USB: sin dato",
+    "sinMemoria": "No se detectó ninguna memoria USB conectada.",
+    "guardarBitacora": "Guardar bitácora en USB",
+    "expulsar": "Expulsar USB",
+    "guardadoOk": "Bitácora guardada en la memoria USB.",
+    "guardadoError": "No se pudo guardar la bitácora en la memoria USB.",
+    "expulsadoOk": "Memoria USB expulsada de forma segura. Ya podés retirarla.",
+    "expulsadoError": "No se pudo expulsar la memoria de forma segura. Esperá unos segundos y probá de nuevo."
   },
   "modal": {
     "titulo": "Contraseña Unidad de Verificación",
@@ -193,6 +203,7 @@
     "valor": "Valor",
     "nombre": "Nombre",
     "generadoEn": "Generado el",
+    "configuracionConfirmadaEn": "Configuración confirmada por última vez el",
     "tipoConexion": "Tipo de conexión",
     "ipAddress": "IP",
     "puerto": "Puerto",

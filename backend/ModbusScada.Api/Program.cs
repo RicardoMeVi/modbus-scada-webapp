@@ -177,4 +177,33 @@ app.MapControllers();
 app.MapHub<ModbusHub>("/hubs/modbus");
 app.MapFallbackToFile("index.html", new StaticFileOptions { OnPrepareResponse = NoCachearSinHash });
 
+// Respaldo de la sesión de escritura sostenida (ver VerificacionController
+// y SiteConfigModbusIO.IniciarSesionEscrituraAsync): si la app se cierra
+// con el candado del registro 26 todavía tomado (el técnico nunca volvió a
+// la pantalla de inicio -- cerró la ventana directo desde el Panel), esto
+// intenta soltarlo antes de que el proceso termine. Best-effort con
+// timeout corto -- ApplicationStopping no espera para siempre, y si el
+// equipo no responde no hay mucho más que hacer.
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var modbusWriter = scope.ServiceProvider.GetRequiredService<IModbusWriter>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var dispositivos = db.Dispositivos.ToList();
+        foreach (var dispositivo in dispositivos)
+        {
+            modbusWriter.TerminarSesionEscrituraAsync(dispositivo, cts.Token).GetAwaiter().GetResult();
+        }
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "No se pudo soltar el candado de escritura sostenido al apagar la app.");
+    }
+});
+
 app.Run();

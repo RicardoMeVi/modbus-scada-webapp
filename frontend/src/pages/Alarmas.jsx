@@ -20,7 +20,7 @@ const CLAVES_ALARMAS = [
   { clave: "ihm", icono: "chip-icon" },
 ];
 
-export function Alarmas() {
+export function Alarmas({ conectado }) {
   const { t } = useTranslation();
   const { dispositivos, cargando } = useDispositivos();
 
@@ -35,16 +35,16 @@ export function Alarmas() {
 
       <div className="dispositivos">
         {dispositivos.map((dispositivo) => (
-          <TarjetaAlarmas key={dispositivo.id} dispositivo={dispositivo} />
+          <TarjetaAlarmas key={dispositivo.id} dispositivo={dispositivo} conectado={conectado} />
         ))}
       </div>
     </div>
   );
 }
 
-function TarjetaAlarmas({ dispositivo }) {
+function TarjetaAlarmas({ dispositivo, conectado }) {
   const { t } = useTranslation();
-  const alarmas = useAlarmas(dispositivo.id);
+  const alarmas = useAlarmas(dispositivo.id, conectado);
 
   return (
     <div className="card">

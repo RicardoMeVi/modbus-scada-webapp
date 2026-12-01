@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using ModbusScada.Api.Models;
 using NModbus;
@@ -272,7 +273,28 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroControlEscritura, 1);
+
+            // A diferencia de EscribirCampoAsync/DispararEnvioAsync, acá se
+            // releía sin esperar nada -- a diferencia de esos dos, no tenía
+            // el mismo EsperaCorta antes de confirmar. Mismo patrón de
+            // carrera que ya se conocía en este archivo (confirma al toque
+            // pero revierte después), solo que en la dirección contraria:
+            // a veces la UTD todavía no terminó de aplicar la escritura en
+            // el instante exacto de la relectura, así que parece que no
+            // tomó el control aunque un instante después sí lo hace --
+            // reportado con hardware real: el envío de FTP terminaba
+            // pasando igual (confirmado revisando la bitácora física de la
+            // UTD) aunque la app avisara "el equipo no confirmó el envío".
+            // Una relectura más, después de la misma espera corta que usa
+            // el resto del archivo, alcanza para no descartar un control
+            // que en realidad sí se tomó.
             var leido = await master.ReadHoldingRegistersAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroControlEscritura, 1);
+            if (leido[0] != 1)
+            {
+                await Task.Delay(EsperaCorta);
+                leido = await master.ReadHoldingRegistersAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroControlEscritura, 1);
+            }
+
             if (leido[0] != 1)
             {
                 logger.LogWarning(
@@ -296,7 +318,24 @@ public static class SiteConfigModbusIO
     // ya se registra el warning, y el próximo guardado vuelve a intentar
     // tomar el control desde cero. Public por el mismo motivo que
     // TomarControlEscrituraAsync arriba.
+    //
+    // Si hay una sesión de escritura sostenida para este dispositivo (ver
+    // IniciarSesionEscrituraAsync más abajo), esta llamada no suelta nada
+    // -- el candado queda tomado hasta que la sesión termine de verdad
+    // (TerminarSesionEscrituraAsync). Así, una escritura puntual (Datos
+    // del sitio, FTP, Fecha/Hora, etc.) que ocurra DURANTE una sesión no
+    // le pisa el candado a la sesión al salir.
     public static async Task DevolverControlEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        if (_sesionesActivas.ContainsKey(dispositivo.Id))
+        {
+            return;
+        }
+
+        await DevolverControlEscrituraRealAsync(master, dispositivo, logger);
+    }
+
+    private static async Task DevolverControlEscrituraRealAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
     {
         try
         {
@@ -308,6 +347,41 @@ public static class SiteConfigModbusIO
                 SiteRegisterMap.RegistroControlEscritura, dispositivo.Nombre);
         }
     }
+
+    // Sesión de escritura sostenida -- a pedido (2026-10-12): calca el
+    // mismo patrón que el equipo físico ("Unidad de Verificación"), pero a
+    // nivel de toda la sesión autenticada en vez de por-escritura puntual.
+    // Se toma el candado una vez al validar el PIN (VerificacionController)
+    // y se sostiene mientras el técnico sigue en el Panel -- cada escritura
+    // individual durante ese tramo (ver DevolverControlEscrituraAsync de
+    // arriba) deja el candado como está en vez de soltarlo. Se suelta de
+    // verdad recién cuando el técnico vuelve a la pantalla de inicio
+    // (TerminarSesionEscrituraAsync) o, como respaldo, al apagar la app
+    // (ver Program.cs). Confirmado con hardware real que sostener el
+    // candado así alcanza para que Mes/Hora/Minutos/Segundos de Fecha/Hora
+    // se sostengan de verdad en vez de revertir solos -- Día/Año revierten
+    // igual, eso no cambia. No se probó en uso prolongado real si esto
+    // afecta algún comportamiento autónomo de la UTD mientras dura.
+    private static readonly ConcurrentDictionary<int, bool> _sesionesActivas = new();
+
+    public static async Task<bool> IniciarSesionEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        var tomado = await TomarControlEscrituraAsync(master, dispositivo, logger);
+        if (tomado)
+        {
+            _sesionesActivas[dispositivo.Id] = true;
+        }
+
+        return tomado;
+    }
+
+    public static async Task TerminarSesionEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
+    {
+        _sesionesActivas.TryRemove(dispositivo.Id, out _);
+        await DevolverControlEscrituraRealAsync(master, dispositivo, logger);
+    }
+
+    public static bool HaySesionActiva(int dispositivoId) => _sesionesActivas.ContainsKey(dispositivoId);
 
     // SIN USAR -- versión intermedia descartada. Pulsaba el Coil 11 DESPUÉS
     // de escribir el campo (prender, pausa, apagar), sin tocar el registro
@@ -345,9 +419,10 @@ public static class SiteConfigModbusIO
     // en "OK" hasta que se aprieta "OK" -- no un pulso corto.
     //
     // OJO: esto por sí solo NO alcanza para que un cambio de Fecha/Hora
-    // persista contra la UTD real -- el PLC re-escribe los registros
-    // 699-704 con su reloj real cada ciclo y pisa lo que mandemos (probado
-    // a fondo: los valores revierten a la fecha/hora actual en ~1-2s). En
+    // persista contra la UTD real -- el PLC re-escribe los registros de
+    // Fecha/Hora (ver FechaHoraRegistros.Mapa) con su reloj real cada ciclo
+    // y pisa lo que mandemos (probado a fondo: los valores revierten a la
+    // fecha/hora actual en ~1-2s). En
     // el simulador de Kinco sí persiste, así que la parte HMI está bien;
     // falta que en la UTD saquen esa condición del PLC. Best-effort a
     // propósito -- si 716 no responde, no aborta la escritura del campo.
@@ -376,6 +451,28 @@ public static class SiteConfigModbusIO
             logger.LogWarning(ex, "No se pudo entrar en modo edición de Fecha/Hora (registro {Direccion}) del dispositivo {Nombre}",
                 SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
         }
+
+        // "Escoger" (registro 715, ver comentario grande en SiteRegisterMap):
+        // la macro fecha_hora.c de la UTD copia el reloj real HACIA 699-706
+        // cuando Escoger=1 (nos pisa lo que escribamos -- el revert de
+        // siempre) y AL REVÉS, 699-706 hacia el reloj real, cuando Escoger=0.
+        // Ponerlo en 0 acá, para toda la sesión de edición, para que cuando
+        // GuardarFechaHoraAsync escriba los campos la macro los empuje de
+        // verdad hacia el reloj real en vez de perderlos en el próximo
+        // ciclo. Inofensivo dejarlo así mientras el usuario edita: lo único
+        // que pasa con Escoger=0 y sin haber escrito campos todavía es que
+        // la macro reempuja el último valor real que ya había (sin cambio
+        // efectivo) en vez de refrescar 699-706 en vivo -- no importa
+        // porque durante la edición esos campos ya los maneja el usuario.
+        try
+        {
+            await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroEscogerFechaHora, 0);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo poner 'Escoger' en modo escritura (registro {Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.RegistroEscogerFechaHora, dispositivo.Nombre);
+        }
     }
 
     // EN USO (v3) -- llamado desde RealModbusWriter.GuardarFechaHoraAsync
@@ -402,6 +499,24 @@ public static class SiteConfigModbusIO
         {
             logger.LogWarning(ex, "No se pudo salir del modo edición de Fecha/Hora (registro {Direccion}) del dispositivo {Nombre}",
                 SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
+        }
+
+        // Vuelve a dejar "Escoger" en 1 (modo normal: la macro de la UTD
+        // vuelve a copiar el reloj real HACIA 699-706) -- ver comentario
+        // grande en EntrarModoEdicionFechaHoraAsync. IMPORTANTE: esto tiene
+        // que llamarse DESPUÉS de darle tiempo a la macro de correr al
+        // menos un ciclo con Escoger=0 luego de escribir los campos (ver
+        // RealModbusWriter.GuardarFechaHoraAsync) -- si se llama enseguida,
+        // nunca llega a empujar nuestro valor hacia el reloj real antes de
+        // volver al modo "mostrar reloj en vivo".
+        try
+        {
+            await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroEscogerFechaHora, 1);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo devolver 'Escoger' a modo lectura (registro {Direccion}) del dispositivo {Nombre}",
+                SiteRegisterMap.RegistroEscogerFechaHora, dispositivo.Nombre);
         }
     }
 

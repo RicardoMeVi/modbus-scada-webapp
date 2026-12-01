@@ -72,118 +72,82 @@ public static class SiteRegisterMap
     // cada guardado, en vez de depender de que alguien lo deje fijo a mano.
     public const int RegistroControlEscritura = 26;
 
-    // Encontrado en el proyecto Kinco original del Interrogador ("Kinco
-    // UTD v0512 Interrogador/HMI0/macro/modhrfecha.c" +.al), confirmado
-    // ahí mismo con el editor Kinco (no solo el archivo .al) -- la
-    // pantalla Fecha/Hora tiene su propio mecanismo de modo edición,
-    // separado del candado general de arriba. El botón "Modificar" de esa
-    // pantalla es un switch (Coil 11, 0X011) que cambia de texto según su
-    // propio estado -- NO son dos botones distintos, es el mismo: "Modificar"
-    // cuando está en 0, "Guardar" cuando pasa a 1. La macro modhrfecha
-    // (disparada por un ciclo periódico del Kinco, no por el toque en sí)
-    // hace `if(Boton==0) Param=1; if(Boton==1) Param=0;` -- Boton es ese
-    // mismo Coil 11, Param es este Holding Register 716 (modhrfecha.al). O
-    // sea: al ENTRAR en modo edición (Coil 11 pasa a 1) este registro baja
-    // a 0; al SALIR ("Guardar", Coil 11 vuelve a 0) sube a 1.
-    //
-    // EntrarModoEdicionFechaHoraAsync/SalirModoEdicionFechaHoraAsync
-    // (SiteConfigModbusIO) escriben los DOS: el Coil 11 de abajo (para
-    // replicar el toque físico real del switch "Modificar"/"Guardar", así
-    // la propia pantalla de la UTD queda mostrando el estado correcto si
-    // alguien la está mirando en persona) y este registro 716 directo
-    // (para no depender del ciclo periódico de la macro, que no es
-    // instantáneo -- si solo tocáramos el Coil, quedaría una ventana en la
-    // que 716 todavía no bajó a 0 mientras ya se intenta escribir Fecha/
-    // Hora). Los dos juntos, no uno solo.
+    // "Escoger" -- variable de la macro fecha_hora.c de la UTD (confirmado
+    // por el usuario con la tabla de parámetros de Kinco DTools, 2026-10-13):
+    // esa macro corre del lado de la UTD y es la que de verdad decide qué
+    // dirección copia, LW10000-10005 (reloj real interno del HMI) <-> 699-706
+    // (el bloque que leemos/escribimos por Modbus). Con Escoger=1 copia el
+    // reloj real HACIA 699-706 (nos pisa lo que hayamos escrito -- esto es
+    // el "revert" que se veía todo el tiempo). Con Escoger=0 copia AL
+    // REVÉS: 699-706 hacia el reloj real -- recién ahí lo que escribimos
+    // queda grabado de verdad. Nunca lo tocábamos, así que cada guardado
+    // dependía de que Escoger ya estuviera en 0 por casualidad -- de ahí
+    // la intermitencia. Hay que ponerlo en 0 antes/durante de escribir
+    // Día-Segundos y volver a 1 recién después de darle tiempo a la macro
+    // de la UTD de correr con Escoger=0 (ver EntrarModoEdicionFechaHoraAsync/
+    // SalirModoEdicionFechaHoraAsync).
+    public const int RegistroEscogerFechaHora = 715;
+
     public const int RegistroModoEdicionFechaHora = 716;
-
-    // El mismo Coil 11 (0X011) que describe el comentario de arriba --
-    // "Boton" en la macro modhrfecha. Se escribe además del registro 716,
-    // no en su lugar (ver ahí mismo por qué).
     public const int CoilModificarFechaHora = 11;
-
-    // RegistroComandoEscritura (27, "WRITE" en macro escritura_lec.c/.al,
-    // holding register al lado del 26) -- SIN USAR. Se probó como pulso de
-    // "confirmar" alrededor del modo edición de Fecha/Hora y no cambió
-    // nada: el revert de Fecha/Hora no es por falta de confirmación sino
-    // porque el PLC pisa esos registros con su reloj real cada ciclo (ver
-    // comentario en SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync). Se
-    // deja documentado porque es un registro real del proyecto Kinco, por
-    // si en algún momento aparece un uso concreto para él.
+    
     public const int RegistroComandoEscritura = 27;
-
-    // CONTEXTONuevo.md, sección 3.3: "EnvioFTP (sin implementar) | 27* | 28
-    // | Bit | *sin confirmar". CONFIRMADO además con el proyecto Kinco real
-    // (no solo el manual): la pantalla "32:FTP" tiene un componente Bit
-    // ("BL6") configurado en PLC0:0X:28 -- con el mismo ajuste -1 que el
-    // resto del mapa (cruzado también contra IP/Usuario/Contraseña/
-    // Carpeta/Hora/Minuto de esta misma pantalla, todos coincidiendo con
-    // lo ya codificado acá), la dirección real es 27. Sigue sin probarse
-    // el COMPORTAMIENTO (si hace falta un pulso o alcanza con dejarlo en
-    // 1) porque no se llegó a ver la macro que lo usa. Es un Coil (0X),
-    // tabla de direcciones distinta de RegistroComandoEscritura de arriba
-    // aunque casualmente comparten el número 27 -- no es el mismo
-    // registro, no hay colisión real.
-    // DispararEnvioFtpAsync (SiteConfigModbusIO) lo pulsa (1 y de vuelta a
-    // 0) asumiendo que se comporta como un botón físico momentáneo. Si al
-    // probar en campo no dispara el envío real, ver primero
-    // RegistroFtpTipoMensaje más abajo -- sin ese valor puesto, el equipo
-    // puede estar ignorando el pulso por no saber qué mandar.
     public const int CoilEnvioFtp = 27;
-
-    // CONTEXTONuevo.md, sección 3.4: "EnvioSMS (sin implementar) | 25* | 26
-    // | Bit | *sin confirmar" -- mismo caveat que CoilEnvioFtp de arriba,
-    // pero sin la confirmación cruzada con el proyecto Kinco real todavía
-    // (dirección por analogía con el patrón de FTP, -1 sobre el manual).
-    // DispararEnvioSmsAsync (SiteConfigModbusIO) lo pulsa igual que el de
-    // FTP.
     public const int CoilEnvioSms = 25;
-
-    // CONFIRMADO con el proyecto Kinco real: la pantalla "32:FTP" tiene un
-    // componente Number ("NI1", rango Min=1 Max=3, 16-bit unsigned)
-    // configurado en PLC0:4X:25 -- el MISMO rango que usa esta app para
-    // "Tipo de mensaje" (1 = UV, 3 = Prueba). Con el ajuste -1 de siempre,
-    // la dirección real es 24. Esto es lo que CONTEXTONuevo.md documentaba
-    // como "kID2 (sin implementar)" por analogía -- ya no es una analogía,
-    // es la dirección real de FtpTipoMensaje.
-    //
-    // Deliberadamente FUERA de `Campos` de abajo (no se lee/reconfirma
-    // como el resto de la configuración de FTP): a diferencia de IP/
-    // Usuario/etc., esto no es algo que se "guarda" -- es un valor que se
-    // manda junto con el pulso del Coil en el momento de enviar (ver
-    // DispararEnvioFtpAsync), calcado del propio flujo físico (elegís el
-    // tipo, apretás enviar). Probablemente explique por qué el pulso solo
-    // al Coil no alcanzaba: el equipo nunca se enteraba de QUÉ tipo de
-    // mensaje mandar.
-    public const int RegistroFtpTipoMensaje = 24;
-
-    // Análogo de RegistroFtpTipoMensaje para SMS ("kID (sin implementar)"
-    // en CONTEXTONuevo.md sección 3.4, manual 24 -> real 23) -- mismo
-    // patrón esperado por analogía con FTP, todavía sin una captura del
-    // proyecto Kinco que lo confirme directo como con FTP.
+     public const int RegistroFtpTipoMensaje = 24;
     public const int RegistroSmsTipoMensaje = 23;
 
-    // Nombres de RegistroModbus para Fecha/Hora -- deben coincidir con las
-    // claves de ModbusPollingService.CamposReloj. Las direcciones reales
-    // viven en FechaHoraRegistros.cs (confirmadas con hardware real), no
-    // acá. Usado para decidir cuándo aplicar el modo edición de arriba en
-    // RealModbusWriter.
+    // Pantalla "Bitácora"/"Estado USB" del Interrogador Portátil físico --
+    // confirmado abriendo el proyecto Kinco real (Kinco DTools) y mirando
+    // las propiedades de los componentes de esa pantalla, no por el manual
+    // (que documenta "Guardar bitácora"=1001/"Expulsar bitácora"=122 pero
+    // sin aclarar que la USB en cuestión es la de la UTD, no la del
+    // Interrogador). El manual de usuario del equipo sí confirma que el
+    // puerto USB-A físico está en el gabinete de la UTD (componente 4 de
+    // "Componentes" del manual), no en el Interrogador portátil (que no
+    // tiene puerto USB propio, solo el conector de 5 pines) -- coherente
+    // con que esto viaje por Modbus en vez de ser un detalle local del
+    // Interrogador.
+    //
+    // CoilEstadoUsbUtd = 120: confirmado con hardware real (2026-09-30) --
+    // barrido de coils 100-139 (endpoint de diagnóstico temporal
+    // /diag/coils) con la USB puesta/quitada del puerto de la UTD dos
+    // veces seguidas: 120 es el ÚNICO coil del rango que cambia, y cambia
+    // exactamente como se espera (true con USB puesta, false sin ella).
+    // El proyecto Kinco real mostraba BL1/BL2 apuntando a la dirección 121
+    // (status bar "BL1_ PLC0:0X:121") -- un dígito de diferencia con el
+    // valor real confirmado por hardware, probablemente el componente
+    // correcto quedaba en la casilla de al lado en la grilla del editor y
+    // se leyó mal la dirección desde la captura. Antes de eso, un primer
+    // intento (componente BL0, dirección 9155) tampoco funcionó: tanto Read
+    // Coils como Read Holding Registers en 9155 daban timeout (mientras que
+    // otras lecturas, como Alarmas, respondían bien), así que 9155 no era
+    // una dirección alcanzable de verdad. La lectura contra hardware real
+    // (barrido + toggle físico) es la fuente de verdad acá, no la captura
+    // del proyecto Kinco.
+    //
+    // CoilGuardarBitacoraUtd = 1000 y CoilExpulsarUsbUtd = 121: el manual y
+    // el proyecto Kinco documentan 1001 y 122 (componentes SW1/SW2, Bit
+    // State Switch, tipo 0X, "System Register" desmarcado), pero esas dos
+    // direcciones sufren el mismo desfase -1 ya conocido para el resto del
+    // mapa (ver comentario grande arriba de `Campos`, y CoilEstadoUsbUtd:
+    // Kinco documentaba 121, la dirección real de cable resultó ser 120).
+    // Confirmado con hardware real (2026-09-30), pulsando cada coil
+    // candidato con el endpoint de diagnóstico temporal y mirando la
+    // reacción física en la UTD/Interrogador: 1000 dispara el loader de
+    // "guardando bitácora" (1001 no hizo nada) y 121 expulsa la USB de
+    // verdad -- CoilEstadoUsbUtd (120) pasa a false justo después,
+    // consistente con que la USB realmente se expulsó (122 no hizo nada).
+    public const int CoilEstadoUsbUtd = 120;
+    public const int CoilGuardarBitacoraUtd = 1000;
+    public const int CoilExpulsarUsbUtd = 121;
+
     public static readonly IReadOnlySet<string> CamposFechaHora =
         new HashSet<string> { "Día", "Mes", "Año", "Hora", "Minutos", "Segundos" };
 
-    // Mismo formato que valida el frontend (FichaSitio.jsx): 3-4 letras +
-    // 6 dígitos de fecha + 3 caracteres de homoclave.
     private static readonly Regex RfcRegex =
         new(@"^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$", RegexOptions.Compiled);
 
-    // OJO -- direcciones corregidas -1 respecto a la "Dirección Modbus" que
-    // documenta el manual del Interrogador (secciones 3.2-3.4). Confirmado
-    // con hardware real (ModScan, campo NSM): el primer carácter de un
-    // string aparecía en la dirección cruda "Dirección Modbus - 1" (que
-    // coincide con la columna "Dirección HMI UTD"/RW de esa misma tabla).
-    // Fecha/Hora y Medidores NO llevan este ajuste (confirmados correctos
-    // tal cual documenta el manual) -- ver CONTEXTONuevo.md sección 3 para
-    // el detalle completo de por qué.
     public static readonly IReadOnlyList<CampoSitio> Campos = new[]
     {
         new CampoSitio(nameof(Dispositivo.Rfc), 30, TipoRegistroSitio.String, 13, RfcRegex.IsMatch),
@@ -193,75 +157,14 @@ public static class SiteRegisterMap
         new CampoSitio(nameof(Dispositivo.Latitud), 94, TipoRegistroSitio.String, 11),
         new CampoSitio(nameof(Dispositivo.Longitud), 105, TipoRegistroSitio.String, 15),
         new CampoSitio(nameof(Dispositivo.UnidadVerificacion), 120, TipoRegistroSitio.UInt16),
-        // Dirección conseguida aparte (no está en el manual del
-        // Interrogador) -- confirmada con prueba de escritura+relectura
-        // (mismo método que NSM): 251 daba un valor que no coincidía con
-        // lo recién guardado, 250 sí. Esa prueba original se hizo con un
-        // PIN corto (cabe en 16 bits) y llevó a mapear esto como UInt16 de
-        // un solo registro -- pero la UTD acepta contraseñas de hasta 9
-        // dígitos (hasta 999999999), que no entran en 16 bits. Confirmado
-        // con un caso real: al poner "123456789" directo en la UTD, el
-        // sistema (que solo leía el registro 250) mostraba "52501" --
-        // exactamente 123456789 mod 65536, es decir la palabra BAJA de
-        // 123456789 (0x075BCD15 -> bajo=0xCD15=52501, alto=0x075B=1883).
-        // Eso indica que la UTD guarda esto como un valor de 32 bits en dos
-        // registros consecutivos, 250=palabra baja / 251=palabra alta (por
-        // eso 251 "no coincidía" en la prueba original: para un PIN corto
-        // la palabra alta vale 0, y en ese momento se interpretó como "esta
-        // no es la dirección correcta" en vez de "esta es la otra mitad").
-        // Confirmado matemáticamente a partir de una lectura real; falta
-        // todavía una prueba de escritura de ida y vuelta con un PIN largo
-        // en equipo real para confirmar el orden de palabras al escribir
-        // (ver EscribirContrasenaUtdAsync en SiteConfigModbusIO).
-        // ExcluirDeSondeoPasivo=true porque también es el PIN de acceso a
-        // la app -- ver comentario en CampoSitio arriba.
         new CampoSitio(nameof(Dispositivo.ContrasenaUtd), 250, TipoRegistroSitio.UInt32, LongitudRegistros: 2, ExcluirDeSondeoPasivo: true),
-
         new CampoSitio(nameof(Dispositivo.SmsNumero), 121, TipoRegistroSitio.String, 10),
         new CampoSitio(nameof(Dispositivo.SmsHoraEnvio), 131, TipoRegistroSitio.UInt16),
         new CampoSitio(nameof(Dispositivo.SmsMinutoEnvio), 132, TipoRegistroSitio.UInt16),
-
-        // Sin tope de largo fijo a pedido (el texto real de estos 4 campos
-        // varía caso a caso) -- EscribirCampoAsync ahora escribe dinámico:
-        // solo los registros que hacen falta para el valor de cada
-        // guardado (su largo + 1 registro en 0 que lo termina), nunca el
-        // rango completo de punta a punta. Por eso LongitudRegistros acá ya
-        // NO es "cuánto mide el campo" sino un TECHO de seguridad -- el
-        // máximo hasta donde puede llegar a escribir un valor largo sin
-        // pisar el siguiente campo conocido (con margen justo: dirección
-        // del siguiente campo menos la de este). El manual documentaba 17
-        // parejo para Usuario/Contraseña/Carpeta, pero eso ya alcanzaba a
-        // pisar 2 registros de Carpeta si se escribía una Contraseña de 16-
-        // 17 caracteres (183+17=200, Carpeta empieza en 198) -- un bug real
-        // que existía desde antes de este cambio, con el escritor viejo
-        // (que sí rellenaba con ceros el rango completo en cada guardado,
-        // sin importar el largo real). FtpIpServidor es el único sin un
-        // campo conocido después para acotarlo -- 40 le da margen bien
-        // sobrado sobre casos reales probados (ej. una URL de 31
-        // caracteres), pero más allá de eso es territorio no confirmado
-        // con hardware real.
-        //
-        // OJO conocido: un valor de 12+ caracteres hace que el registro de
-        // cierre (el 0 que marca dónde termina el texto) caiga justo en el
-        // 442 o después -- y el 442 es el contador interno del firmware
-        // (ver comentario grande de ValidadorAdicional más arriba) que el
-        // equipo sigue pisando solo aunque nosotros lo hayamos dejado en 0
-        // al escribir. Puede volver a aparecer basura al final de una IP
-        // larga por esto -- no es lo mismo que el bug ya resuelto (ese
-        // pasaba SIEMPRE, este solo con 12+ caracteres), pero sigue siendo
-        // el mismo registro corrupto de fondo.
         new CampoSitio(nameof(Dispositivo.FtpIpServidor), 430, TipoRegistroSitio.String, 40),
-        new CampoSitio(nameof(Dispositivo.FtpUsuario), 148, TipoRegistroSitio.String, 35), // hasta 182; Contraseña empieza en 183
-        new CampoSitio(nameof(Dispositivo.FtpContrasena), 183, TipoRegistroSitio.String, 15), // hasta 197; Carpeta empieza en 198
-        new CampoSitio(nameof(Dispositivo.FtpCarpeta), 198, TipoRegistroSitio.String, 40), // hasta 237; Hora de envío empieza en 238
-        // El manual dice "String 11"/"String 15 caracteres" para estos dos
-        // (copiado por error de Latitud/Longitud, un par de filas arriba en
-        // la misma tabla) -- confirmado con hardware real que en realidad
-        // son registros numéricos de 16 bits simples, igual que en SMS: la
-        // propia pantalla física de la UTD muestra el valor crudo del
-        // registro sin decodificar ("48 : 53 hrs" en vez de "0 : 5"), y el
-        // largo declarado (11/15) hacía que escribir la hora pisara 11
-        // registros de golpe, incluyendo el del minuto.
+        new CampoSitio(nameof(Dispositivo.FtpUsuario), 148, TipoRegistroSitio.String, 35), 
+        new CampoSitio(nameof(Dispositivo.FtpContrasena), 183, TipoRegistroSitio.String, 15), 
+        new CampoSitio(nameof(Dispositivo.FtpCarpeta), 198, TipoRegistroSitio.String, 40),
         new CampoSitio(nameof(Dispositivo.FtpHoraEnvio), 238, TipoRegistroSitio.UInt16),
         new CampoSitio(nameof(Dispositivo.FtpMinutoEnvio), 239, TipoRegistroSitio.UInt16),
     };

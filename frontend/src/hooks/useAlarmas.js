@@ -12,7 +12,20 @@ const REFRESCO_MS = 3000;
 // Compartido entre Alarmas (las 6) y las tarjetas de GSM/GPRS/IHM que
 // aparecen también en SMS y FTP -- las tres pantallas deben decir lo mismo,
 // porque son la misma fuente de datos (GET .../alarmas).
-export function useAlarmas(dispositivoId) {
+//
+// `conectado` es el mismo booleano que ya calcula App.jsx
+// (useEquipoConectado) para el badge "En línea"/"Desconectado" del topbar.
+// Hace falta acá porque GET .../alarmas devuelve el ÚLTIMO valor leído del
+// registro, sin ningún chequeo de antigüedad (ver
+// DispositivosController.UltimoValorAsync) -- si el equipo físico se
+// desconecta, esa lectura vieja se sigue devolviendo tal cual para
+// siempre, así que sin este chequeo las alarmas/GSM/GPRS se quedaban
+// mostrando "todo bien"/"Conectado" mucho después de que el equipo dejara
+// de responder (reportado por el usuario con hardware real). Mientras
+// `conectado` sea false, se devuelve `null` en vez del último valor
+// fetcheado -- mismo "sin dato" (neutral) que ya maneja `estadoAlarma` para
+// un equipo recién configurado, sin necesidad de un estado nuevo.
+export function useAlarmas(dispositivoId, conectado) {
   const [alarmas, setAlarmas] = useState(null);
 
   useEffect(() => {
@@ -45,7 +58,7 @@ export function useAlarmas(dispositivoId) {
     };
   }, [dispositivoId]);
 
-  return alarmas;
+  return conectado ? alarmas : null;
 }
 
 // "neutral" es tanto "todavía no llegó respuesta del backend" como "el

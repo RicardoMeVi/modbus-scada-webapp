@@ -36,6 +36,49 @@
 > 1-2s) sigue sin resolverse desde este lado -- ya escalado al equipo de
 > firmware de la UTD.
 >
+> **Versión 6** — Confirmado con hardware real que el **envío automático
+> programado de SMS funciona de punta a punta**: se cambia/guarda la
+> hora de envío desde la app y la UTD manda el mensaje sola a esa hora
+> (sección 3.4). Fecha/Hora pasó de v2 (pulso corto del Coil 11 antes de
+> escribir) a **v3** (Coil 11 + Registro 716 sostenidos durante toda la
+> edición, no un pulso), corrigiendo un malentendido sobre cómo se
+> comporta el botón físico "Modificar"/"OK" -- confirmado que ahora se
+> refleja igual en la app y en la UTD real (sección 3.1). Y lo más
+> importante: se confirmó que el problema de persistencia de Fecha/Hora es
+> **100% del firmware de la UTD, no de la app** -- el usuario probó
+> cambiar la fecha/hora directo en el menú físico del equipo (sin la app
+> de por medio) y tampoco se guarda ahí.
+>
+> **Versión 7** — Confirmado con hardware real que **Alarmas (sección 3.5)
+> NO necesita el ajuste -1**, y que la polaridad asumida (1 = alarma
+> activa) es correcta: el usuario forzó dos alarmas reales (Falla
+> CA/Alimentación y Falla Comm Tx Caudal) y el ciclo de conexión GSM/GPRS
+> del Mobicon, comparando la pantalla física "Estados/Alarmas" de la UTD
+> contra la pantalla Alarmas de la app -- las 6 coincidieron
+> exactamente. Cierra el último punto del mapa de registros que quedaba
+> sin confirmar contra hardware real (junto con Fecha/Hora, Medidores,
+> Datos del sitio, SMS y FTP).
+>
+> **Versión 8** — Agregado y confirmado con hardware real el indicador
+> global de **memoria USB** (barra superior, visible desde cualquier
+> pantalla): detecta cuando hay una USB puesta en el puerto de la UTD (no
+> en la notebook) y permite disparar "Guardar bitácora en USB" y "Expulsar
+> USB" a distancia, igual que los dos botones de la pantalla física
+> "Estado USB" del Interrogador Portátil (sección 3.7). Confirma que el
+> offset -1 (sección 8.3) también aplica a estas tres direcciones, pese a
+> que el manual y el proyecto Kinco coinciden entre sí en los valores sin
+> el ajuste (1001/122) -- las direcciones reales de cable resultaron ser
+> 1000/121, encontradas pulsando cada candidato contra hardware real y
+> mirando la reacción física en la UTD. También quedó documentado un
+> descuido del propio flujo de build: `npm run tauri:build` empaqueta el
+> sidecar que ya esté copiado en `frontend/src-tauri/binaries/` -- no
+> reconstruye el backend por su cuenta. Hay que correr
+> `scripts/build-campo.ps1` primero siempre que cambie código del backend,
+> o el instalador termina con un sidecar viejo aunque la fuente ya esté
+> corregida (pasó acá: el primer instalador con las direcciones corregidas
+> en el código seguía teniendo, empaquetado, el binario de una corrida
+> anterior).
+>
 > **Estado actual:** el sistema descrito acá ya está implementado y
 > compila/corre (ver `EJECUTABLE-CAMPO.md` para el ejecutable de campo).
 > Las secciones 12 y 13 de abajo describían el plan *antes* de programar
@@ -156,16 +199,15 @@ fila de la tabla -- es decir, **la columna "RW" es la dirección Modbus
 real a usar, no la columna "Dirección Modbus"** (que en realidad está en
 numeración 1-based/PLC-style, no en la numeración base-0 del PDU).
 
-**Ojo, esto NO aplica parejo a todo el mapa:** Medidores (3.6) se
-confirmaron correctos **tal cual** los documenta el manual (sin este
-ajuste) -- probado con hardware real. Fecha/Hora (3.1) es un caso mixto,
-actualizado en la versión 5 de este documento: Día/Mes/Año/Hora **sí**
-llevan el ajuste -1 (igual que Datos del sitio/SMS/FTP), pero Minutos y
-Segundos **no** -- ver el detalle y el misterio sin resolver en 3.1. El
-offset -1 confirmado aplica de lleno a **Datos del sitio, SMS y FTP**
-(3.2, 3.3, 3.4) -- ya reflejado en `SiteRegisterMap.cs` y en las tablas de
-abajo. Alarmas (3.5) no se retesteo todavía con este hallazgo -- ver
-`PENDIENTES_INSTALACION.md`.
+**Ojo, esto NO aplica parejo a todo el mapa:** Medidores (3.6) y Alarmas
+(3.5) se confirmaron correctos **tal cual** los documenta el manual (sin
+este ajuste) -- probado con hardware real. Fecha/Hora (3.1) es un caso
+mixto, actualizado en la versión 5 de este documento: Día/Mes/Año/Hora
+**sí** llevan el ajuste -1 (igual que Datos del sitio/SMS/FTP), pero
+Minutos y Segundos **no** -- ver el detalle y el misterio sin resolver en
+3.1. El offset -1 confirmado aplica de lleno a **Datos del sitio, SMS y
+FTP** (3.2, 3.3, 3.4) -- ya reflejado en `SiteRegisterMap.cs` y en las
+tablas de abajo.
 
 ### 3.1 Fecha y hora
 **ACTUALIZADO en la versión 5 -- corrige lo que decían versiones
@@ -218,29 +260,49 @@ código para el porqué de ese intervalo (no pisar ediciones manuales
 recientes del usuario).
 
 **Flujo de edición de dos pasos (Modificar → Guardar) -- calcado del
-equipo físico.** El técnico en la UTD real primero aprieta "Modificar"
-(desbloquea los campos), edita, y el mismo botón cambia a "Guardar"
-(confirma). Se replicó igual en `FichaFechaHora.jsx`: "Modificar" llama a
-`POST /fecha-hora/modificar` (`RealModbusWriter.EntrarModoEdicionFechaHoraAsync`,
-solo toma el candado de escritura del registro 26, sección 4); una vez
+equipo físico, v3.** El técnico en la UTD real primero aprieta
+"Modificar" (el botón pasa a "OK" y se queda así, sostenido, hasta que se
+aprieta "OK" -- recién ahí vuelve a "Modificar"), edita, y aprieta ese
+mismo botón para confirmar. Se replicó igual en `FichaFechaHora.jsx`:
+"Modificar" llama a `POST /fecha-hora/modificar`
+(`RealModbusWriter.EntrarModoEdicionFechaHoraAsync`), que toma el candado
+de escritura del registro 26 (sección 4) **y además** activa el modo
+edición completo -- Coil 11 (`CoilModificarFechaHora`) a 1 **y** Holding
+Register 716 (`RegistroModoEdicionFechaHora`) a 0, sostenidos, sin
+apagarlos (`SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync`). Una vez
 desbloqueados los campos, "Guardar" llama a `POST /fecha-hora/guardar`
-(`GuardarFechaHoraAsync`), que dispara un pulso **fresco** (0→1) del Coil
-11 (`CoilModificarFechaHora`) justo antes de escribir los campos editados.
+(`GuardarFechaHoraAsync`), que escribe los campos editados y recién ahí
+apaga el modo edición (Coil 11 a 0, Registro 716 a 1 --
+`SalirModoEdicionFechaHoraAsync`, replica el "OK" físico).
 
-El pulso fresco fue necesario porque el PLC reacciona al **flanco de
-subida** del Coil 11, no a que esté "prendido" en general -- un intento
-anterior que prendía el Coil apenas se apretaba "Modificar" (mucho antes
-de escribir) no producía ningún cambio visible, ni un instante, en
-hardware real. Con el pulso pegado a la escritura, el cambio **sí** se ve
-en la UTD física -- pero **solo un instante, y se revierte solo en 1-2s**.
-Esto confirma que el mecanismo de escritura en sí funciona bien; lo que
-queda sin resolver es que **el PLC pisa estos registros con su reloj real
-en cada ciclo de escaneo** (mismo síntoma ya descrito arriba sobre la
-"foto fija"), y eso no es algo que se pueda corregir desde este lado --
-ya está comunicado al equipo de firmware de la UTD. El código del PLC
-compartido hasta ahora (`MT-151.h`, ver más abajo) no muestra explícitamente
-esa lógica; queda pendiente revisar el resto del programa si el usuario
-consigue compartirlo.
+**Por qué v3 y no un pulso corto (v2):** una versión anterior (v2) solo
+pulsaba el Coil 11 (sin tocar el 716) justo antes de escribir, en vez de
+sostenerlo durante toda la edición -- por una hipótesis de "flanco de
+subida" que resultó ser un malentendido: el usuario aclaró que en el
+equipo físico real, al apretar "Modificar" el botón cambia a "OK" y se
+mantiene así (no un pulso), hasta apretar "OK". v3 corrige esto
+escribiendo el par Coil 11 + Registro 716 juntos y sostenidos (la macro
+Kinco `modhrfecha.c` liga el texto del botón al 716, no solo al Coil --
+ver comentario grande en `SiteRegisterMap.RegistroModoEdicionFechaHora`).
+**Confirmado con hardware real: el botón ahora se refleja igual en la app
+y en la UTD física** ("Modificar"→"OK" sostenido en ambos lados).
+
+**El valor en sí sigue sin persistir -- confirmado que es 100% un problema
+de firmware de la UTD, no de la app.** El mecanismo de escritura funciona
+bien (el cambio se ve en la UTD física), pero el PLC lo revierte solo en
+1-2 segundos (pisa los registros 699-704 con su reloj real en cada ciclo
+de escaneo, mismo síntoma ya descrito arriba sobre la "foto fija").
+**Confirmación definitiva:** el usuario probó cambiar Fecha/Hora directo
+desde el menú físico de la UTD -- sin la app, sin Modbus, sin ningún paso
+nuestro de por medio -- y tampoco se guarda ahí. Esto descarta cualquier
+duda de que algo del lado del software (candado, Coil, registro 716)
+estuviera interfiriendo: el propio equipo, operado 100% localmente, no
+sostiene un cambio de Fecha/Hora. No es algo que se pueda corregir desde
+este lado -- ya está comunicado al equipo de firmware de la UTD. El
+código del PLC compartido hasta ahora (`MT-151.h`, ver más abajo) no
+muestra explícitamente esa lógica; queda pendiente revisar el resto del
+programa si el usuario consigue compartirlo, aunque con esta confirmación
+de hardware ya no hace falta para saber que no es un problema nuestro.
 
 ### 3.2 Datos del sitio
 La columna "Dir. Modbus" ya trae el ajuste -1 aplicado (ver nota de offset
@@ -375,14 +437,18 @@ Mismo ajuste -1 que 3.2.
 | Número de teléfono | 121 | 122 | String 10 car. | 1 carácter por registro |
 | Hora envío automático | 131 | 132 | 16 bits | |
 | Minuto envío automático | 132 | 133 | 16 bits | |
-| RegistroSmsTipoMensaje | 23 | 24 | 16 bits | Implementado por analogía con FTP (mismo desplazamiento relativo) -- no tiene captura propia del proyecto Kinco confirmándolo, pero comparte el mismo código de envío (`DispararEnvioAsync`) ya probado con FTP |
-| CoilEnvioSms | 25 | 26 | Bit | Mismo caveat de arriba -- por analogía, código compartido con FTP |
+| RegistroSmsTipoMensaje | 23 | 24 | 16 bits | Implementado por analogía con FTP (mismo desplazamiento relativo) -- sin captura propia del proyecto Kinco, pero **confirmado funcionando con hardware real** (ver nota abajo) |
+| CoilEnvioSms | 25 | 26 | Bit | Mismo caveat de arriba -- por analogía, pero también confirmado funcionando |
 
-**Envío real de SMS:** el botón "Enviar" de la pantalla SMS ya llama a
+**Envío real de SMS -- CONFIRMADO con hardware real (dos formas).** El
+botón "Enviar" de la pantalla SMS llama a
 `POST /api/dispositivos/{id}/sms/enviar` (`DispararEnvioSmsAsync`, mismo
 mecanismo que FTP) en vez de la simulación (`setTimeout`) que había antes.
-A diferencia de FTP, esta ruta todavía no se probó a fondo con hardware
-real de forma independiente -- ver `PENDIENTES_INSTALACION.md`.
+Además, y más importante, se confirmó el **envío automático programado**:
+se cambia/guarda la Hora/Minuto de envío desde la app y la UTD real manda
+el SMS sola cuando llega esa hora -- confirma de punta a punta que la
+dirección de Hora/Minuto (131/132) y el mecanismo de guardado de la
+pantalla SMS funcionan bien contra hardware real, no solo en teoría.
 
 **Pantalla SMS -- le faltaba el botón "Guardar":** Número de
 teléfono/Hora/Minuto de envío nunca se podían guardar porque la pantalla
@@ -391,22 +457,23 @@ guardado de configuración son dos acciones distintas). Corregido -- ver
 `FichaSms.jsx`.
 
 ### 3.5 Alarmas
-**Direcciones sin re-testear con el hallazgo del offset -1** -- a
-diferencia de 3.2/3.3/3.4, todavía no se probaron con ModScan sobre la UTD
-real después de descubrir el ajuste. Se dejan tal cual el manual por
-ahora; si al probarlas dan siempre cero (el mismo síntoma que tenía NSM
-antes de corregirlo), aplicarles el mismo -1.
+**Direcciones SIN el ajuste -1, y polaridad CONFIRMADAS con hardware
+real** (sesión 2026-09-18) -- a diferencia de 3.2/3.3/3.4. El usuario
+forzó dos alarmas reales (Falla CA/Alimentación y Falla Comm Tx Caudal) y
+el ciclo de conexión GSM/GPRS del Mobicon, comparando la pantalla física
+"Estados/Alarmas" de la UTD contra la pantalla Alarmas de la app al mismo
+tiempo -- las 6 coincidieron exactamente, confirmando tanto las
+direcciones tal cual el manual (sin -1, mismo patrón que Fecha/Hora y
+Medidores) como la polaridad asumida (1 = alarma activa).
 
 | Variable | Dir. Modbus | Dir. HMI UTD | Tipo | Observación |
 |---|---|---|---|---|
-| Alarma alimentación | 15 | LW.B15.0 | Bit | |
-| Alarma batería | 15 | LW.B15.1 | Bit | |
-| Alarma comunicación | 15 | LW.B15.2 | Bit | |
-| Alarma GSM | 15 | LW.B15.3 | Bit | |
-| Alarma GPRS | 15 | LW.B15.4 | Bit | |
-| Alarma IHM | 29 | LW.B29.0 | Bit | |
-| Guardar bitácora | 1001 | LB1000 | Byte | |
-| Expulsar bitácora | 122 | LB9154 | Byte | Registro interno del sistema |
+| Alarma alimentación | 15 | LW.B15.0 | Bit | Confirmado con hardware real (Falla CA) |
+| Alarma batería | 15 | LW.B15.1 | Bit | Confirmado con hardware real |
+| Alarma comunicación | 15 | LW.B15.2 | Bit | Confirmado con hardware real (Falla Comm Tx Caudal) |
+| Alarma GSM | 15 | LW.B15.3 | Bit | Confirmado con hardware real |
+| Alarma GPRS | 15 | LW.B15.4 | Bit | Confirmado con hardware real |
+| Alarma IHM | 29 | LW.B29.0 | Bit | Confirmado con hardware real |
 
 **Nota:** varias alarmas comparten la misma dirección Modbus (15) pero
 distinto bit dentro del registro (`LW.B15.0`, `LW.B15.1`, etc.) — es un
@@ -429,6 +496,39 @@ CDAB, ver sección 6.4) ni si es entero o float32 para estos valores de 32
 bits. Dado que en pantalla se ve como "0.00 m3/h" (con decimales), lo más
 probable es que sea **float32 IEEE 754**, pero debe validarse empíricamente
 comparando el valor crudo leído contra el valor mostrado en pantalla.
+
+### 3.7 Bitácora / Estado USB
+**Direcciones CON el ajuste -1, confirmadas con hardware real** (sesión
+2026-09-30) -- el manual/proyecto Kinco documentan "Guardar bitácora"=1001
+y "Expulsar bitácora"=122, pero igual que Datos del sitio/SMS/FTP (3.2-3.4)
+la dirección real de cable es un dígito menos. Se confirmó pulsando cada
+coil candidato contra hardware real (endpoint de diagnóstico temporal,
+`WriteSingleCoil` true→pausa→false) y mirando la reacción física en la
+UTD/Interrogador: el candidato documentado (1001/122) no producía ningún
+efecto, el corregido (1000/121) sí -- aparece el loader de "guardando
+bitácora" y la USB se expulsa de verdad (los botones desaparecen de la
+pantalla física).
+
+La memoria USB en cuestión va en el puerto USB-A del **gabinete de la
+UTD**, no en la notebook que corre la app -- ver el componente 4 de
+"Componentes" del manual de usuario original. "Estado USB detectada" (BL1/
+BL2 en el proyecto Kinco) es una tercera dirección, no documentada en el
+manual, que también resultó tener el mismo desfase -1 (Kinco documenta
+121, la real es 120).
+
+| Variable | Dir. Modbus real | Dir. documentada (manual/Kinco) | Dir. HMI UTD | Tipo | Observación |
+|---|---|---|---|---|---|
+| Estado USB detectada | 120 | 121 | LB1... (BL1/BL2) | Coil | Solo lectura -- sondeado cada 3s por el indicador del topbar |
+| Guardar bitácora | 1000 | 1001 | LB1000 (SW1) | Coil | Pulso (true→300ms→false), igual patrón que Envío FTP/SMS |
+| Expulsar USB | 121 | 122 | LB9154 (SW2) | Coil | Pulso, igual patrón que Guardar bitácora |
+
+**Nota importante:** este hallazgo (-1 en direcciones sacadas del manual o
+de capturas del proyecto Kinco, sin importar si dos fuentes independientes
+coinciden entre sí) refuerza que **ninguna dirección nueva debería darse
+por buena sin probarla contra hardware real** -- el manual y el proyecto
+Kinco documentan ambos en la misma convención 1-based/PLC-style (ver
+sección 8.3), así que coincidir entre sí no es prueba de que ya estén en
+la convención base-0 que espera el maestro Modbus.
 
 ### Nota general sobre "registros espejo"
 Los registros internos del sistema de la UTD no son accesibles
@@ -764,25 +864,31 @@ tiempo):
 1. **Hecho** -- la UTD real responde, conectada directo (sin Mobicon).
    Handshake de control confirmado necesario y resuelto automáticamente
    (sección 4).
-2. Tabla Modbus de Alarmas (Coil/Holding/Input) y polaridad -- sin
-   re-testear con el hallazgo del offset -1 (sección 3.5). Medidores ya
-   confirmados sin ajuste (sección 3.6).
-3. **Hecho para FTP** -- envío real confirmado con hardware. SMS comparte
-   el mismo mecanismo pero todavía no se probó de forma independiente.
+2. **Hecho** -- Tabla Modbus de Alarmas y polaridad confirmadas con
+   hardware real, sin ajuste (sección 3.5). Medidores también confirmados
+   sin ajuste (sección 3.6).
+3. **Hecho** -- envío real confirmado con hardware para FTP y SMS,
+   incluido el envío automático programado de SMS (se guarda la hora
+   desde la app y la UTD lo manda sola).
 4. Decidir qué hacer con "Contraseña UV" (sin dirección Modbus documentada,
    queda solo local) -- ver sección 3.2.
-5. **Fecha/Hora sigue sin persistir** -- el flujo de dos pasos
-   Modificar→Guardar ya escribe bien (se ve el cambio en la UTD física un
-   instante), pero el PLC lo revierte solo en 1-2s. No es un problema de
-   la app -- ya escalado al equipo de firmware de la UTD. Ver sección 3.1.
+5. **Fecha/Hora sigue sin persistir -- CONFIRMADO que es un problema de
+   firmware de la UTD, no de la app.** El flujo v3 (Coil 11 + Registro
+   716 sostenidos) ya escribe bien y el botón se refleja igual en la app
+   y en la UTD física, pero el PLC revierte el valor solo en 1-2s. El
+   usuario confirmó que tampoco se guarda editando directo en el menú
+   físico de la UTD (sin la app de por medio) -- descarta cualquier duda
+   del lado del software. Ya escalado al equipo de firmware de la UTD, no
+   hay nada más para ajustar de este lado. Ver sección 3.1.
 6. **Misterio sin resolver** -- por qué el offset -1 no predice
    correctamente las direcciones de Minutos/Segundos de Fecha/Hora, a
    diferencia de Día/Mes/Año/Hora que sí lo siguen. Ver sección 3.1.
 7. Pendiente conseguir el resto del programa PLC (`MT-151.h` y archivos
    relacionados) para buscar directamente la lógica que pisa los
-   registros de Fecha/Hora cada ciclo y confirmar/descartar la hipótesis
-   del punto 5 a nivel de código fuente (hoy solo está inferida por
-   comportamiento de hardware).
+   registros de Fecha/Hora cada ciclo -- ya no es necesario para saber que
+   el problema es del firmware (confirmado con hardware, punto 5), pero
+   serviría para entender el porqué exacto si el usuario llega a
+   compartirlo.
 
 ## 13. Estado de la implementación
 

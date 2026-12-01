@@ -20,17 +20,15 @@ export function escribirValor(dispositivoId, registroId, valor) {
   return api.post(`/api/dispositivos/${dispositivoId}/registros/${registroId}/valor`, { valor });
 }
 
-// EXPERIMENTAL, a pedido: flujo real de dos pasos para Fecha/Hora, calcado
-// del switch físico "Modificar"/"Guardar" de la UTD real -- modificarFechaHora
-// entra en modo edición (sin escribir nada todavía, desbloquea los campos
-// en la UI) y guardarFechaHora escribe todo junto y sale del modo edición.
-// `campos`: [{ registroId, valor }].
+
+const TIMEOUT_FECHA_HORA = 20000;
+
 export function modificarFechaHora(dispositivoId) {
-  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/modificar`);
+  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/modificar`, null, { timeout: TIMEOUT_FECHA_HORA });
 }
 
 export function guardarFechaHora(dispositivoId, campos) {
-  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/guardar`, { campos });
+  return api.post(`/api/dispositivos/${dispositivoId}/fecha-hora/guardar`, { campos }, { timeout: TIMEOUT_FECHA_HORA });
 }
 
 // Datos de identificación del sitio (NSM, NSUE, NSUT, RFC, Unidad de
@@ -82,6 +80,22 @@ export function getReporte(dispositivoId) {
   return api.get(`/api/dispositivos/${dispositivoId}/reporte`).then((res) => res.data);
 }
 
+// Memoria USB conectada al puerto USB-A de la UTD (no a la notebook) --
+// indicador global del topbar. Ver DispositivosController.GetUsbUtd/
+// SiteRegisterMap.CoilEstadoUsbUtd para el detalle de cómo se confirmó
+// contra el proyecto Kinco real del Interrogador Portátil.
+export function getUsbUtd(dispositivoId) {
+  return api.get(`/api/dispositivos/${dispositivoId}/usb`).then((res) => res.data);
+}
+
+export function guardarBitacoraUtd(dispositivoId) {
+  return api.post(`/api/dispositivos/${dispositivoId}/usb/guardar-bitacora`);
+}
+
+export function expulsarUsbUtd(dispositivoId) {
+  return api.post(`/api/dispositivos/${dispositivoId}/usb/expulsar`);
+}
+
 // Configuración de conexión Modbus RTU del equipo real (puerto serial).
 export function actualizarConexion(dispositivoId, datos) {
   return api.put(`/api/dispositivos/${dispositivoId}/conexion`, datos);
@@ -102,18 +116,33 @@ export function detectarPuerto(dispositivoId) {
     .then((res) => res.data);
 }
 
-// Devuelve { ok: true } si el PIN es correcto. Si no, distingue { ok:
-// false, motivo: "incorrecto" } (el backend respondió que el PIN está mal)
-// de { ok: false, motivo: "conexion" } (no hubo respuesta: backend caído,
-// reiniciando, timeout) para poder mostrar un mensaje claro en cada caso.
+
+// Timeout propio, más largo que el default (8s) -- igual que Fecha/Hora:
+// validar el PIN hace una escritura+relectura real por Modbus
+// (IniciarSesionEscrituraAsync, con reintento) para tomar el candado de
+// sesión, no es solo una consulta a la base local. Confirmado con hardware
+// real que puede tardar varios segundos si hay contención con el sondeo de
+// fondo -- con el timeout default eso cortaba la conexión y mostraba "no
+// se pudo conectar con el backend" aunque el backend estuviera respondiendo
+// bien (solo lento en ESE pedido puntual).
+const TIMEOUT_VALIDAR_PIN = 20000;
+
 export function validarPin(pin) {
   return api
-    .post("/api/verificacion/validar", { pin })
+    .post("/api/verificacion/validar", { pin }, { timeout: TIMEOUT_VALIDAR_PIN })
     .then(() => ({ ok: true }))
     .catch((error) => ({
       ok: false,
       motivo: error.response ? "incorrecto" : "conexion",
     }));
+}
+
+// Suelta el candado de escritura que validarPin dejó sostenido para toda
+// la sesión (ver VerificacionController.Salir). Se llama al volver a la
+// pantalla de inicio -- best-effort, nunca bloquea la navegación si falla
+// (el backend igual lo suelta como respaldo al cerrar la app).
+export function salirDeSesion() {
+  return api.post("/api/verificacion/salir").catch(() => {});
 }
 
 // Coincide con el orden del enum TipoTablaModbus en el backend.

@@ -30,6 +30,11 @@ public class ModbusPollingService : BackgroundService
     // uso al bus RS-485 compartido (un solo maestro) a costa de las
     // lecturas en vivo, que comparten la misma conexión serial.
     private const int CiclosPorLecturaDeSitio = 3;
+
+    // Respaldo cada ~5 min (60 ciclos x 5s): si por lo que sea nadie guardó
+    // Fecha/Hora manualmente en un rato, esto la mantiene razonablemente al
+    // día. El guardado manual desde la pantalla (RealModbusWriter.
+    // GuardarFechaHoraAsync) sigue siendo el camino principal.
     private const int CiclosPorSincronizarReloj = 60;
     private int _ciclo;
 
@@ -190,18 +195,22 @@ public class ModbusPollingService : BackgroundService
         ["Segundos"] = (0, 59),
     };
 
+    // Cuánto esperar, con Escoger (registro 715) ya en 0, antes de salir del
+    // modo edición -- mismo motivo que RealModbusWriter.EsperaComitEscoger:
+    // le da tiempo a la macro fecha_hora.c de la UTD de empujar lo recién
+    // escrito hacia el reloj real (LW10000-10005) antes de devolver Escoger
+    // a 1.
+    private static readonly TimeSpan EsperaComitEscoger = TimeSpan.FromMilliseconds(1000);
+
     // Escribe la hora actual en los registros de Fecha/Hora del dispositivo
-    // -- ver comentario de CiclosPorSincronizarReloj. Best-effort por campo,
+    // -- respaldo periódico además del guardado manual desde la pantalla
+    // Fecha/Hora (ver CiclosPorSincronizarReloj). Best-effort por campo,
     // igual que el resto de las escrituras de config: si el dispositivo no
-    // tiene alguno de estos registros (ej. el simulador mock), simplemente
-    // no hay nada que escribir para ese nombre. Envuelve el lote en el
-    // modo edición de Fecha/Hora (registro 716) una sola vez para los 6
-    // campos, igual que el flujo real "Modificar" -> editar -> "Guardar".
-    //
-    // OJO: hoy esto no cambia nada contra la UTD real -- el PLC pisa esos
-    // registros con su reloj cada ciclo (ver comentario en
-    // SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync). Queda listo
-    // para cuando en la UTD saquen esa condición.
+    // tiene alguno de estos registros, simplemente no hay nada que escribir
+    // para ese nombre. Envuelve el lote en el modo edición de Fecha/Hora
+    // (Coil 11 + registro 716) una sola vez para los 6 campos, igual que el
+    // flujo real "Modificar" -> editar -> "Guardar" (ver
+    // RealModbusWriter.GuardarFechaHoraAsync, el mismo patrón de ahí).
     private async Task SincronizarRelojAsync(IModbusMaster master, Dispositivo dispositivo)
     {
         var ahora = DateTime.Now;
@@ -230,6 +239,12 @@ public class ModbusPollingService : BackgroundService
             }
         }
 
+        // Ver el comentario grande en RealModbusWriter.GuardarFechaHoraAsync
+        // sobre por qué hace falta esta espera antes de soltar Escoger --
+        // sin ella, la macro de la UTD no llega a empujar el valor nuevo
+        // hacia el reloj real antes de que volvamos al modo lectura.
+        await Task.Delay(EsperaComitEscoger);
+
         await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
     }
 
@@ -244,34 +259,19 @@ public class ModbusPollingService : BackgroundService
             await SincronizarRelojAsync(master, dispositivo);
         }
 
-        if (leerConfigSitio)
-        {
-            // Actualiza las columnas fijas (Rfc, Nsm, SmsNumero, etc.) desde
-            // el equipo real -- sin esto, esos campos solo reflejarían lo
-            // último que alguien guardó desde la app, nunca lo que el
-            // equipo realmente tiene. Best-effort por campo (ver
-            // SiteConfigModbusIO), no aborta el resto del ciclo si falla.
-            // Solo se marca como "fresca" (ConfiguracionSitioLeidaEn) si al
-            // menos un campo se leyó y validó de verdad -- el front usa esa
-            // marca para no mostrar como si fuera actual algo que en
-            // realidad quedó guardado de una sesión vieja.
-            if (await SiteConfigModbusIO.LeerCamposAsync(master, dispositivo, _logger))
-            {
-                dispositivo.ConfiguracionSitioLeidaEn = DateTime.UtcNow;
-            }
-        }
-
-        // ContrasenaUtd queda afuera de LeerCamposAsync (ver
-        // ExcluirDeSondeoPasivo) porque también es el PIN de acceso a la
-        // app -- esta función aparte sí la revisa, con doble confirmación
-        // antes de aceptar un cambio (ver comentario en SiteConfigModbusIO).
-        // A diferencia del resto de "config de sitio" (leerConfigSitio,
-        // ~30s), esto corre **cada ciclo** (~5s) -- es una sola lectura de
-        // un registro, no satura el bus, y hace que la doble confirmación
-        // tarde ~10s en vez de hasta 60s+ (que se sentía como que algo
-        // andaba mal, aunque funcionaba).
-        await SiteConfigModbusIO.VerificarCambioDeContrasenaAsync(master, dispositivo, _logger);
-
+        // Va primero a propósito (antes de leerConfigSitio/contraseña, más
+        // abajo): a diferencia de esos dos, este foreach NO atrapa el error
+        // de cada registro por separado, así que si el equipo está
+        // desconectado de verdad, el primer registro tira y corta acá mismo
+        // -- en ~1 intento, no 16+. Puesto después, un ciclo con el equipo
+        // desconectado se quedaba agotando el timeout de cada uno de los
+        // ~16 campos de "Datos del sitio" (best-effort, no cortan solos)
+        // antes de llegar a este foreach y recién ahí fallar -- varios
+        // segundos reteniendo el candado compartido (BloquearAsync) por
+        // nada, hambreando otros pedidos que lo necesitan (ej. validar PIN,
+        // que también lo toma para la sesión de escritura -- confirmado con
+        // hardware real: con el equipo desconectado, validar PIN quedaba
+        // esperando más de 60s detrás de estos ciclos).
         foreach (var registro in dispositivo.Registros)
         {
             double valor = await LeerRegistroAsync(master, dispositivo.SlaveId, registro);
@@ -311,6 +311,34 @@ public class ModbusPollingService : BackgroundService
                     Timestamp = DateTime.UtcNow
                 }, stoppingToken);
         }
+
+        if (leerConfigSitio)
+        {
+            // Actualiza las columnas fijas (Rfc, Nsm, SmsNumero, etc.) desde
+            // el equipo real -- sin esto, esos campos solo reflejarían lo
+            // último que alguien guardó desde la app, nunca lo que el
+            // equipo realmente tiene. Best-effort por campo (ver
+            // SiteConfigModbusIO), no aborta el resto del ciclo si falla.
+            // Solo se marca como "fresca" (ConfiguracionSitioLeidaEn) si al
+            // menos un campo se leyó y validó de verdad -- el front usa esa
+            // marca para no mostrar como si fuera actual algo que en
+            // realidad quedó guardado de una sesión vieja.
+            if (await SiteConfigModbusIO.LeerCamposAsync(master, dispositivo, _logger))
+            {
+                dispositivo.ConfiguracionSitioLeidaEn = DateTime.UtcNow;
+            }
+        }
+
+        // ContrasenaUtd queda afuera de LeerCamposAsync (ver
+        // ExcluirDeSondeoPasivo) porque también es el PIN de acceso a la
+        // app -- esta función aparte sí la revisa, con doble confirmación
+        // antes de aceptar un cambio (ver comentario en SiteConfigModbusIO).
+        // A diferencia del resto de "config de sitio" (leerConfigSitio,
+        // ~30s), esto corre **cada ciclo** (~5s) -- es una sola lectura de
+        // un registro, no satura el bus, y hace que la doble confirmación
+        // tarde ~10s en vez de hasta 60s+ (que se sentía como que algo
+        // andaba mal, aunque funcionaba).
+        await SiteConfigModbusIO.VerificarCambioDeContrasenaAsync(master, dispositivo, _logger);
 
         await db.SaveChangesAsync(stoppingToken);
     }

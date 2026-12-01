@@ -23,11 +23,7 @@ public static class PlaceholderDeviceSeeder
 
         db.Dispositivos.Add(new Dispositivo
         {
-            Nombre = "UTD ICH PSI",
-            // El equipo real (UTD/MOBICON) solo habla Modbus RTU sobre
-            // RS-485 -- ver especificación del Interrogador portátil.
-            // "COM3" es un placeholder; se corrige al instalar en un sitio
-            // real desde la pantalla "Conexión".
+            Nombre = "UTD ICH PSI", 
             Conexion = TipoConexion.Rtu,
             PuertoSerial = null,
             Puerto = 502,

@@ -15,17 +15,20 @@ public class DispositivosController : ControllerBase
     private readonly IModbusWriter _modbusWriter;
     private readonly ISiteConfigWriter _siteConfigWriter;
     private readonly IPuertoSerialDetector _puertoDetector;
+    private readonly IModbusConnectionFactory _connectionFactory;
 
     public DispositivosController(
         AppDbContext db,
         IModbusWriter modbusWriter,
         ISiteConfigWriter siteConfigWriter,
-        IPuertoSerialDetector puertoDetector)
+        IPuertoSerialDetector puertoDetector,
+        IModbusConnectionFactory connectionFactory)
     {
         _db = db;
         _modbusWriter = modbusWriter;
         _siteConfigWriter = siteConfigWriter;
         _puertoDetector = puertoDetector;
+        _connectionFactory = connectionFactory;
     }
 
     [HttpGet]
@@ -224,6 +227,28 @@ public class DispositivosController : ControllerBase
             return NotFound();
         }
 
+        // ModbusConnectionFactory cachea la conexión serial por nombre de
+        // puerto (no por dispositivo) -- sin esto, cambiar de puerto acá
+        // solo tocaba la base de datos, pero el sondeo de fondo seguía
+        // usando el SerialPort viejo (o uno abierto contra un puerto que ya
+        // no es el configurado) hasta que algún reintento lo diera por
+        // muerto solo. Confirmado con hardware real: después de desconectar
+        // y reconectar el cable físico y volver a guardar el puerto
+        // correcto, "Detectar automáticamente" encontraba el equipo al
+        // toque (prueba aparte, sin este caché) pero el resto de la app
+        // seguía mostrando "Desconectado" varios minutos. Cerrando acá el
+        // puerto viejo Y el nuevo (por si el nuevo también tenía una
+        // conexión cacheada de una sesión anterior rota), el próximo
+        // sondeo siempre abre un SerialPort limpio.
+        if (!string.IsNullOrEmpty(dispositivo.PuertoSerial) && dispositivo.PuertoSerial != request.PuertoSerial)
+        {
+            _connectionFactory.CerrarConexionRtu(dispositivo.PuertoSerial);
+        }
+        if (!string.IsNullOrEmpty(request.PuertoSerial))
+        {
+            _connectionFactory.CerrarConexionRtu(request.PuertoSerial);
+        }
+
         dispositivo.Nombre = request.Nombre;
         dispositivo.IpAddress = request.IpAddress;
         dispositivo.Puerto = request.Puerto;
@@ -349,6 +374,7 @@ public class DispositivosController : ControllerBase
             dispositivo.FtpHoraEnvio,
             dispositivo.FtpMinutoEnvio,
             dispositivo.FtpTipoMensaje,
+            dispositivo.ConfiguracionSitioLeidaEn,
             alarmas,
             ultimasLecturas);
     }
@@ -471,6 +497,70 @@ public class DispositivosController : ControllerBase
 
         return NoContent();
     }
+
+    // Pantalla "Bitácora"/"Estado USB" -- la memoria USB está en el puerto
+    // USB-A de la UTD, no en la notebook (ver SiteRegisterMap.CoilEstadoUsbUtd
+    // para el detalle de cómo se confirmó esto contra el proyecto Kinco real
+    // del Interrogador Portátil). Indicador global del topbar (IndicadorUsb),
+    // sondeado igual que Alarmas.
+    [HttpGet("{dispositivoId:int}/usb")]
+    public async Task<ActionResult<UsbUtdResponse>> GetUsbUtd(int dispositivoId)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            var detectada = await _modbusWriter.LeerEstadoUsbUtdAsync(dispositivo);
+            return new UsbUtdResponse(detectada, null);
+        }
+        catch (Exception ex)
+        {
+            // Equipo desconectado u otro error de comunicación -- "sin dato"
+            // honesto en vez de asumir que no hay USB. El motivo va en la
+            // respuesta (no solo logueado) porque el .exe empaquetado corre
+            // sin consola visible -- así se puede diagnosticar con un curl
+            // directo en vez de tener que ir a buscar logs que no existen.
+            return new UsbUtdResponse(null, ex.Message);
+        }
+    }
+
+    [HttpPost("{dispositivoId:int}/usb/guardar-bitacora")]
+    public async Task<IActionResult> GuardarBitacoraUtd(int dispositivoId)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        if (!await _modbusWriter.GuardarBitacoraUtdAsync(dispositivo))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó el guardado de la bitácora.");
+        }
+
+        return NoContent();
+    }
+
+    [HttpPost("{dispositivoId:int}/usb/expulsar")]
+    public async Task<IActionResult> ExpulsarUsbUtd(int dispositivoId)
+    {
+        var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        if (!await _modbusWriter.ExpulsarUsbUtdAsync(dispositivo))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó la expulsión de la USB.");
+        }
+
+        return NoContent();
+    }
 }
 
 public record EscribirValorRequest(double Valor);
@@ -526,6 +616,10 @@ public record ConexionRequest(
 
 public record DetectarPuertoResponse(bool Encontrado, string? PuertoSerial);
 
+// Detectada null = no se pudo consultar (equipo desconectado u otro error
+// de comunicación), distinto de "false" (sí se consultó, no hay USB).
+public record UsbUtdResponse(bool? Detectada, string? Motivo);
+
 public record LecturaRegistroReporte(string Nombre, double? Valor, string? Unidad, DateTime? Timestamp);
 
 public record ReporteSitioResponse(
@@ -553,5 +647,6 @@ public record ReporteSitioResponse(
     string? FtpHoraEnvio,
     string? FtpMinutoEnvio,
     int? FtpTipoMensaje,
+    DateTime? ConfiguracionSitioLeidaEn,
     AlarmasResponse Alarmas,
     List<LecturaRegistroReporte> UltimasLecturas);

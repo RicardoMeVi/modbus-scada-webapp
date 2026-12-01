@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using ModbusScada.Api.Models;
 using ModbusScada.Api.Services.Modbus;
 using NModbus;
+using System.Linq;
 
 namespace ModbusScada.Api.Services;
 
@@ -13,6 +14,21 @@ public class RealModbusWriter : IModbusWriter
     // responder "guardado OK" cuando en realidad no quedó nada.
     private static readonly TimeSpan EsperaConfirmacion = TimeSpan.FromMilliseconds(1500);
 
+    // Cuánto esperar, con "Escoger" (registro 715) ya en 0, antes de
+    // devolverlo a 1 -- tiempo de sobra para que la macro fecha_hora.c de
+    // la UTD corra al menos un par de ciclos y empuje 699-706 hacia el
+    // reloj real (LW10000-10005). No se conoce el período exacto de esa
+    // macro (no es nuestro código), así que este valor es un margen de
+    // seguridad, no una medición -- ver GuardarFechaHoraAsync.
+    private static readonly TimeSpan EsperaComitEscoger = TimeSpan.FromMilliseconds(1000);
+
+    // Margen para el chequeo de "Segundos" en GuardarFechaHoraAsync: cuánto
+    // puede haber avanzado el reloj real entre que escribimos y releemos
+    // (EsperaComitEscoger + EsperaConfirmacion ya suman ~2.5s) sin que se
+    // considere que "no se sostuvo". Con margen de sobra para el tiempo de
+    // las escrituras/relecturas Modbus en sí.
+    private const int ToleranciaSegundos = 8;
+
     private readonly ModbusFactory _modbusFactory = new();
     private readonly IModbusConnectionFactory _connectionFactory;
     private readonly ILogger<RealModbusWriter> _logger;
@@ -21,6 +37,25 @@ public class RealModbusWriter : IModbusWriter
     {
         _connectionFactory = connectionFactory;
         _logger = logger;
+    }
+
+    // Sesión de escritura sostenida -- ver IModbusWriter.IniciarSesionEscrituraAsync
+    // y el comentario grande en SiteConfigModbusIO.
+    public async Task<bool> IniciarSesionEscrituraAsync(Dispositivo dispositivo, CancellationToken ct = default)
+    {
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        return await EjecutarConMasterAsync(dispositivo,
+            master => SiteConfigModbusIO.IniciarSesionEscrituraAsync(master, dispositivo, _logger), ct);
+    }
+
+    public async Task TerminarSesionEscrituraAsync(Dispositivo dispositivo, CancellationToken ct = default)
+    {
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        await EjecutarConMasterAsync(dispositivo, async master =>
+        {
+            await SiteConfigModbusIO.TerminarSesionEscrituraAsync(master, dispositivo, _logger);
+            return true;
+        }, ct);
     }
 
     public async Task<bool> EscribirAsync(Dispositivo dispositivo, RegistroModbus registro, double valor, CancellationToken ct = default)
@@ -32,6 +67,96 @@ public class RealModbusWriter : IModbusWriter
         using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
         return await EjecutarConMasterAsync(dispositivo,
             master => EscribirConControlAsync(master, dispositivo, registro, valor), ct);
+    }
+
+    // Pantalla "Bitácora"/"Estado USB" -- ver el comentario grande junto a
+    // SiteRegisterMap.CoilEstadoUsbUtd sobre cómo se confirmaron estas tres
+    // direcciones contra hardware real. Solo lectura, sin candado -- no hay
+    // nada que escribir.
+    public async Task<bool> LeerEstadoUsbUtdAsync(Dispositivo dispositivo, CancellationToken ct = default)
+    {
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        return await EjecutarConMasterAsync(dispositivo, async master =>
+        {
+            var leido = await master.ReadCoilsAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilEstadoUsbUtd, 1);
+            return leido[0];
+        }, ct);
+    }
+
+    // Dispara el guardado de bitácora en la UTD -- pulso del Coil 1000
+    // (prender, pausa corta, apagar), mismo patrón que el envío de FTP/SMS
+    // (ver SiteConfigModbusIO.DispararEnvioAsync), pero sin ningún registro
+    // de "tipo" que escribir antes -- acá el pulso solo ya alcanza.
+    public async Task<bool> GuardarBitacoraUtdAsync(Dispositivo dispositivo, CancellationToken ct = default)
+    {
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        return await EjecutarConMasterAsync(dispositivo,
+            master => PulsarCoilAsync(master, dispositivo, SiteRegisterMap.CoilGuardarBitacoraUtd), ct);
+    }
+
+    // Expulsa la USB del puerto de la UTD -- mismo patrón de pulso que
+    // GuardarBitacoraUtdAsync, Coil 121.
+    public async Task<bool> ExpulsarUsbUtdAsync(Dispositivo dispositivo, CancellationToken ct = default)
+    {
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        return await EjecutarConMasterAsync(dispositivo,
+            master => PulsarCoilAsync(master, dispositivo, SiteRegisterMap.CoilExpulsarUsbUtd), ct);
+    }
+
+    // Compartido entre GuardarBitacoraUtdAsync/ExpulsarUsbUtdAsync: toma el
+    // candado de escritura, pulsa el coil (prender, pausa corta, apagar) y
+    // lo devuelve -- mismo patrón que SiteConfigModbusIO.DispararEnvioAsync,
+    // sin el registro de "tipo de mensaje" que ese sí necesita.
+    private async Task<bool> PulsarCoilAsync(IModbusMaster master, Dispositivo dispositivo, int coil)
+    {
+        if (!await SiteConfigModbusIO.TomarControlEscrituraAsync(master, dispositivo, _logger))
+        {
+            return false;
+        }
+
+        try
+        {
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)coil, true);
+            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)coil, false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No se pudo pulsar el Coil {Coil} del dispositivo {Nombre}", coil, dispositivo.Nombre);
+            return false;
+        }
+        finally
+        {
+            await SiteConfigModbusIO.DevolverControlEscrituraAsync(master, dispositivo, _logger);
+        }
+    }
+
+    // Toma el registro de control (26) antes de escribir y lo devuelve
+    // después -- igual que SiteConfigModbusIO.EscribirCamposAsync para Datos
+    // del sitio/SMS/FTP (confirmado con hardware real que sin ese candado la
+    // UTD revierte la escritura poco después, ver CONTEXTONuevo.md sección
+    // 4). El control genérico de registros (RegistroControl.jsx, ej. el
+    // switch de Bomba) pasa por acá. Fecha/Hora YA NO pasa por acá -- ver
+    // EntrarModoEdicionFechaHoraAsync/GuardarFechaHoraAsync abajo (flujo
+    // de dos pasos).
+    private async Task<bool> EscribirConControlAsync(IModbusMaster master, Dispositivo dispositivo, RegistroModbus registro, double valor)
+    {
+        if (!await SiteConfigModbusIO.TomarControlEscrituraAsync(master, dispositivo, _logger))
+        {
+            throw new InvalidOperationException(
+                $"No se pudo tomar el control de escritura del dispositivo '{dispositivo.Nombre}'.");
+        }
+
+        try
+        {
+            await EscribirEnMasterAsync(master, dispositivo, registro, valor);
+            return true;
+        }
+        finally
+        {
+            await SiteConfigModbusIO.DevolverControlEscrituraAsync(master, dispositivo, _logger);
+        }
     }
 
     // v3 EN PRUEBA -- primer paso del flujo de dos pasos para Fecha/Hora.
@@ -98,10 +223,34 @@ public class RealModbusWriter : IModbusWriter
         {
             try
             {
-                foreach (var (registro, valor) in cambios)
-                {
-                    await EscribirEnMasterAsync(master, dispositivo, registro, valor);
-                }
+                // EXPERIMENTAL, a pedido: antes escribía cada campo por
+                // separado (seis WriteSingleRegisterAsync sueltos, uno por
+                // Día/Mes/Año/Hora/Minutos/Segundos). Se sospecha que eso
+                // dejaba huecos de tiempo entre escrituras donde el ciclo de
+                // escaneo del PLC alcanzaba a pisar algún campo ya escrito
+                // antes de que llegaran los demás -- ver
+                // EscribirCamposContiguosAsync más abajo, que junta en un
+                // solo frame Write Multiple Registers los campos que caigan
+                // en direcciones consecutivas. Con las direcciones actuales
+                // (ver FechaHoraRegistros.Mapa: 699-704, un bloque de 6
+                // consecutivo) esto termina en una sola transacción para los
+                // 6 campos. Probado contra hardware real (2026-09-23) sin
+                // que esto solo alcance para que el cambio persista -- ver
+                // el comentario de EntrarModoEdicionFechaHoraAsync/
+                // SiteConfigModbusIO sobre el PLC revirtiendo el valor.
+                await EscribirCamposContiguosAsync(master, dispositivo, cambios);
+
+                // Le da tiempo a la macro fecha_hora.c de la UTD de correr
+                // al menos un ciclo con Escoger=0 (puesto en
+                // EntrarModoEdicionFechaHoraAsync) y empujar lo que
+                // acabamos de escribir en 699-706 hacia el reloj real
+                // (LW10000-10005) -- ver el comentario grande en
+                // SiteRegisterMap.RegistroEscogerFechaHora. Sin esta espera,
+                // SalirModoEdicionFechaHoraAsync (que devuelve Escoger a 1,
+                // "modo lectura") podría correr antes de que la macro
+                // llegue a hacer el empuje, perdiendo el cambio igual que
+                // antes de encontrar esta variable.
+                await Task.Delay(EsperaComitEscoger);
 
                 await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
 
@@ -115,7 +264,31 @@ public class RealModbusWriter : IModbusWriter
                     try
                     {
                         var releido = await master.ReadHoldingRegistersAsync(dispositivo.SlaveId, (ushort)registro.Direccion, 1);
-                        if (releido[0] != (ushort)valor)
+
+                        // "Segundos" tiquetea en tiempo real aun cuando el
+                        // guardado SÍ se sostuvo -- entre que escribimos y
+                        // releemos pasan ~EsperaComitEscoger+EsperaConfirmacion
+                        // de segundos reales (más lo que tarde el propio
+                        // Modbus), así que exigir una coincidencia EXACTA acá
+                        // marca como "no sostenido" guardados que en realidad
+                        // funcionaron perfecto. Se acepta si el valor leído
+                        // está una distancia razonable hacia ADELANTE del
+                        // escrito (con wraparound en 60) -- el resto de los
+                        // campos (Día/Mes/Año/Hora/Minutos) si cambiaron es
+                        // porque de verdad no se sostuvo, así que esos siguen
+                        // exigiendo coincidencia exacta.
+                        bool sostenido;
+                        if (registro.Nombre == "Segundos")
+                        {
+                            var diferencia = ((releido[0] - (int)valor) % 60 + 60) % 60;
+                            sostenido = diferencia <= ToleranciaSegundos;
+                        }
+                        else
+                        {
+                            sostenido = releido[0] == (ushort)valor;
+                        }
+
+                        if (!sostenido)
                         {
                             _logger.LogWarning(
                                 "'{Campo}' (dirección {Direccion}) de {Dispositivo}: no se sostuvo -- se escribió {Escrito}, {Espera}ms después vale {Actual}.",
@@ -140,30 +313,47 @@ public class RealModbusWriter : IModbusWriter
         }, ct);
     }
 
-    // Toma el registro de control (26) antes de escribir y lo devuelve
-    // después -- igual que SiteConfigModbusIO.EscribirCamposAsync para Datos
-    // del sitio/SMS/FTP (confirmado con hardware real que sin ese candado la
-    // UTD revierte la escritura poco después, ver CONTEXTONuevo.md sección
-    // 4). El control genérico de registros (RegistroControl.jsx, ej. el
-    // switch de Bomba) pasa por acá. Fecha/Hora YA NO pasa por acá -- ver
-    // EntrarModoEdicionFechaHoraAsync/GuardarFechaHoraAsync arriba (flujo
-    // de dos pasos, EXPERIMENTAL).
-    private async Task<bool> EscribirConControlAsync(IModbusMaster master, Dispositivo dispositivo, RegistroModbus registro, double valor)
+    // Agrupa los campos a escribir en el menor número de transacciones
+    // Modbus posible: los Holding Register en direcciones consecutivas se
+    // mandan juntos con Write Multiple Registers (función 16) en un solo
+    // frame, en vez de una escritura suelta por campo (función 06) con
+    // ida y vuelta propia cada una. Coils (no debería haber en Fecha/Hora,
+    // pero por las dudas) y direcciones no contiguas se siguen escribiendo
+    // sueltos.
+    private static async Task EscribirCamposContiguosAsync(
+        IModbusMaster master, Dispositivo dispositivo, IReadOnlyList<(RegistroModbus Registro, double Valor)> cambios)
     {
-        if (!await SiteConfigModbusIO.TomarControlEscrituraAsync(master, dispositivo, _logger))
-        {
-            throw new InvalidOperationException(
-                $"No se pudo tomar el control de escritura del dispositivo '{dispositivo.Nombre}'.");
-        }
-
-        try
+        foreach (var (registro, valor) in cambios.Where(c => c.Registro.Tabla != TipoTablaModbus.HoldingRegister))
         {
             await EscribirEnMasterAsync(master, dispositivo, registro, valor);
-            return true;
         }
-        finally
+
+        var ordenados = cambios
+            .Where(c => c.Registro.Tabla == TipoTablaModbus.HoldingRegister)
+            .OrderBy(c => c.Registro.Direccion)
+            .ToList();
+
+        var i = 0;
+        while (i < ordenados.Count)
         {
-            await SiteConfigModbusIO.DevolverControlEscrituraAsync(master, dispositivo, _logger);
+            var j = i;
+            while (j + 1 < ordenados.Count && ordenados[j + 1].Registro.Direccion == ordenados[j].Registro.Direccion + 1)
+            {
+                j++;
+            }
+
+            var bloque = ordenados.GetRange(i, j - i + 1);
+            if (bloque.Count == 1)
+            {
+                await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)bloque[0].Registro.Direccion, (ushort)bloque[0].Valor);
+            }
+            else
+            {
+                var datos = bloque.Select(c => (ushort)c.Valor).ToArray();
+                await master.WriteMultipleRegistersAsync(dispositivo.SlaveId, (ushort)bloque[0].Registro.Direccion, datos);
+            }
+
+            i = j + 1;
         }
     }
 

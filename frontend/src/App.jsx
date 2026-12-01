@@ -4,10 +4,12 @@ import { useTranslation } from "react-i18next";
 import { useModbusHub } from "./hooks/useModbusHub";
 import { useDispositivos } from "./hooks/useDispositivos";
 import { useEquipoConectado } from "./hooks/useEquipoConectado";
+import { salirDeSesion } from "./api";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopbarLines } from "./components/layout/TopbarLines";
 import { BotonTema } from "./components/layout/BotonTema";
 import { SelectorIdioma } from "./components/layout/SelectorIdioma";
+import { IndicadorUsb } from "./components/layout/IndicadorUsb";
 import { Dashboard } from "./pages/Dashboard";
 import { DatosDelSitio } from "./pages/DatosDelSitio";
 import { Conexion } from "./pages/Conexion";
@@ -72,7 +74,12 @@ function App() {
       <header className="topbar">
         <TopbarLines />
         <div className="topbar-izquierda">
-          <Link to="/" className="boton-volver-sitio" aria-label={t("comun.volverSitio")}>
+          <Link
+            to="/"
+            className="boton-volver-sitio"
+            aria-label={t("comun.volverSitio")}
+            onClick={() => salirDeSesion()}
+          >
             {t("comun.volverSitio")}
           </Link>
           <div className="brand">
@@ -84,6 +91,7 @@ function App() {
           </div>
         </div>
         <div className="acciones-topbar">
+          <IndicadorUsb dispositivo={dispositivos[0]} />
           <SelectorIdioma />
           <BotonTema />
           <span className={`estado-pill ${equipoConectado ? "en-linea" : "desconectado"}`}>
@@ -110,7 +118,7 @@ function App() {
             {seccionActiva === "mensajes" && <Mensajes conectado={equipoConectado} />}
             {seccionActiva === "ftp" && <Ftp conectado={equipoConectado} />}
             {seccionActiva === "fecha-hora" && <FechaHora lecturas={lecturas} />}
-            {seccionActiva === "alarmas" && <Alarmas />}
+            {seccionActiva === "alarmas" && <Alarmas conectado={equipoConectado} />}
             {!["dashboard", "datos-sitio", "conexion", "medidores", "mensajes", "ftp", "fecha-hora", "alarmas"].includes(seccionActiva) && (
               <SeccionPendiente id={seccion?.id} titulo={seccion ? t(seccion.labelKey) : ""} icono={seccion?.icon} />
             )}

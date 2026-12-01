@@ -12,7 +12,7 @@ export function Dashboard({ lecturas, conectado, onNavegar }) {
 
   const dispositivo = dispositivos[0];
   const registrosDestacados = dispositivo?.registros.filter((r) =>
-    ["Caudal instantáneo", "Totalizado", "Nivel del tanque", "Bomba"].includes(r.nombre)
+    ["Caudal instantáneo", "Totalizado"].includes(r.nombre)
   );
 
   // Si nunca llegó ninguna lectura real, mostramos un aviso con acceso
@@ -59,12 +59,7 @@ export function Dashboard({ lecturas, conectado, onNavegar }) {
             {registrosDestacados.map((registro) => {
               const lectura = lecturas[registro.id];
               const valor = lectura?.valor;
-              const texto =
-                registro.nombre === "Bomba"
-                  ? valor === 1
-                    ? t("dashboard.encendido")
-                    : t("dashboard.apagado")
-                  : `${(valor ?? 0).toFixed(2)} ${registro.unidad ?? ""}`.trim();
+              const texto = `${(valor ?? 0).toFixed(2)} ${registro.unidad ?? ""}`.trim();
               return (
                 <div key={registro.id} className="resumen-card">
                   <span className="resumen-label">{traducirNombreRegistro(t, registro.nombre)}</span>

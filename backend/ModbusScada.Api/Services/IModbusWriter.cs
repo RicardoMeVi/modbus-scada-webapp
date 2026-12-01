@@ -30,4 +30,20 @@ public interface IModbusWriter
     // = todos quedaron bien).
     Task<IReadOnlyList<string>> GuardarFechaHoraAsync(
         Dispositivo dispositivo, IReadOnlyList<(RegistroModbus Registro, double Valor)> cambios, CancellationToken ct = default);
+
+    // Pantalla "Bitácora"/"Estado USB" -- ver comentario grande en
+    // SiteRegisterMap.CoilEstadoUsbUtd sobre cómo se confirmaron (o no)
+    // estas tres direcciones contra el proyecto Kinco real. La USB en
+    // cuestión está en el puerto USB-A de la UTD, no en la notebook.
+    Task<bool> LeerEstadoUsbUtdAsync(Dispositivo dispositivo, CancellationToken ct = default);
+    Task<bool> GuardarBitacoraUtdAsync(Dispositivo dispositivo, CancellationToken ct = default);
+    Task<bool> ExpulsarUsbUtdAsync(Dispositivo dispositivo, CancellationToken ct = default);
+
+    // Sesión de escritura sostenida -- ver el comentario grande junto a
+    // SiteConfigModbusIO.IniciarSesionEscrituraAsync. Se llama una vez al
+    // validar el PIN de "Unidad de Verificación" (toma el candado del
+    // registro 26 y lo deja sostenido) y una vez al volver a la pantalla
+    // de inicio (lo suelta de verdad).
+    Task<bool> IniciarSesionEscrituraAsync(Dispositivo dispositivo, CancellationToken ct = default);
+    Task TerminarSesionEscrituraAsync(Dispositivo dispositivo, CancellationToken ct = default);
 }

@@ -47,7 +47,7 @@ function camposDesde(dispositivo, conectado) {
 
 export function FichaFtp({ dispositivo, conectado }) {
   const { t } = useTranslation();
-  const alarmas = useAlarmas(dispositivo.id);
+  const alarmas = useAlarmas(dispositivo.id, conectado);
   const [campos, setCampos] = useState(() => camposDesde(dispositivo, conectado));
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -302,6 +302,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 inputMode="numeric"
                 min="0"
                 max="23"
+                required={true}
                 value={campos.horaEnvio}
                 disabled={guardando || enviando}
                 onChange={(e) => actualizarHora(e.target.value)}
@@ -315,9 +316,10 @@ export function FichaFtp({ dispositivo, conectado }) {
               </span>
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="numeric" 
                 min="0"
                 max="59"
+                required={true}
                 value={campos.minutoEnvio}
                 disabled={guardando || enviando}
                 onChange={(e) => actualizarMinuto(e.target.value)}

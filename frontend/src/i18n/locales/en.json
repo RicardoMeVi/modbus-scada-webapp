@@ -54,8 +54,6 @@
     "sitiosConfigurados": "Configured sites",
     "sitioPrincipal": "Main site",
     "lecturasEnVivo": "Live readings",
-    "encendido": "On",
-    "apagado": "Off",
     "sinConexionAviso": "Not receiving any data from the device yet.",
     "sinConexionBoton": "Configure connection"
   },
@@ -87,7 +85,7 @@
     "sinPuertos": "Windows doesn't see any COM port connected right now.",
     "listaActualizada": "Port list refreshed.",
     "listaError": "Could not refresh the port list.",
-    "toastOk": "Connection saved successfully.",
+    "toastOk": "Connection settings saved. This does not confirm the device is responding yet.",
     "toastError": "Could not save. Try again.",
     "bloqueadoConectado": "The device is already connected and responding. Disconnect it first to change the port."
   },
@@ -101,6 +99,8 @@
     "enviarBoton": "Send message",
     "enviando": "Sending",
     "completaCampos": "Fill in the number and the automatic send time to be able to send.",
+    "cambiosSinGuardar": "Save your changes before sending: the test message uses the already-saved number, not the one you're editing.",
+    "esperandoGsmGprs": "Wait for the Mobicon to connect GSM and GPRS (cards below) before sending.",
     "toastGuardadoOk": "SMS configuration saved successfully.",
     "toastEnviado": "Message sent successfully.",
     "toastError": "Could not save: the device did not confirm the write. Check the connection.",
@@ -156,10 +156,20 @@
     "titulo": "Meters"
   },
   "registros": {
-    "nivelTanque": "Tank level",
-    "bomba": "Pump",
     "caudalInstantaneo": "Instant flow",
     "totalizado": "Totalized"
+  },
+  "usb": {
+    "detectada": "USB detected",
+    "sinDetectar": "No USB",
+    "sinDato": "USB: no data",
+    "sinMemoria": "No USB drive detected.",
+    "guardarBitacora": "Save log to USB",
+    "expulsar": "Eject USB",
+    "guardadoOk": "Log saved to the USB drive.",
+    "guardadoError": "Could not save the log to the USB drive.",
+    "expulsadoOk": "USB drive safely ejected. You can remove it now.",
+    "expulsadoError": "Could not safely eject the drive. Wait a few seconds and try again."
   },
   "modal": {
     "titulo": "Verification Unit Password",
@@ -193,6 +203,7 @@
     "valor": "Value",
     "nombre": "Name",
     "generadoEn": "Generated on",
+    "configuracionConfirmadaEn": "Configuration last confirmed on",
     "tipoConexion": "Connection type",
     "ipAddress": "IP",
     "puerto": "Port",

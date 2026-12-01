@@ -7,43 +7,32 @@ se hizo y respondió con datos reales — ver `CONTEXTONuevo.md` (versión 5)
 para el detalle completo de esas sesiones. Lo que queda es afinar detalles
 puntuales del mapa de registros y decisiones de producto menores.
 
-## 1. Alarmas: offset y polaridad sin confirmar
-
-Se descubrió (sección 3 de `CONTEXTONuevo.md`) que Datos del sitio/SMS/FTP
-necesitaban un ajuste de dirección de **-1** respecto a lo que decía el
-manual — confirmado con ModScan sobre la UTD real. **Alarmas (sección 3.5)
-todavía no se retesteó con este hallazgo.** Si al leerlas da siempre cero
-(el mismo síntoma que tenía NSM antes de corregirse), aplicarles el mismo
--1. También sigue sin confirmar la polaridad de los bits (asumida 1 =
-alarma activa).
-
-## 2. SMS: probar a fondo con la conexión directa
-
-Datos del sitio (RFC, NSM, NSUE, NSUT, Latitud, Longitud, Unidad de
-Verificación) ya se probó extensamente con la UTD real conectada directo,
-con el handshake de escritura ya automatizado (ver "Ya resuelto" abajo).
-FTP también: guardado de los 4 campos de texto e IP, y el envío real
-(botón "Enviar") ya confirmados con hardware real (ver "Ya resuelto").
-**SMS sigue sin probarse con el mismo nivel de detalle** -- comparte el
-mismo código de envío que FTP (`DispararEnvioAsync`), pero
-`RegistroSmsTipoMensaje`/`CoilEnvioSms` (23/25) se implementaron por
-analogía, sin una captura propia del proyecto Kinco confirmándolos como
-sí la tiene FTP.
-
-## 2.1 Fecha/Hora: el PLC revierte la escritura, no es un bug de la app
+## 2.1 Fecha/Hora: el PLC revierte la escritura -- CONFIRMADO que no es un bug de la app
 
 El flujo de dos pasos Modificar→Guardar (calcado del equipo físico, ver
-`CONTEXTONuevo.md` sección 3.1) ya está confirmado que escribe
-correctamente -- el cambio se ve reflejado en la UTD física un instante
-después de guardar. Pero **el PLC lo revierte solo, en 1-2 segundos**
-(pisa esos registros con su reloj real en cada ciclo de escaneo, mismo
-comportamiento que hace que Fecha/Hora sea "una foto fija" en general).
-No hay nada más para ajustar de este lado -- ya está comunicado al equipo
-de firmware de la UTD. Se intentó confirmar esta hipótesis revisando el
-programa PLC real (`MT-151.h`) que el usuario compartió parcialmente,
-pero las secciones vistas hasta ahora no muestran esa lógica
-explícitamente -- pendiente que el usuario comparta el resto del
-programa (tiene un programa aparte para abrirlo) si quiere profundizar.
+`CONTEXTONuevo.md` sección 3.1) funciona del lado de la app: el botón
+refleja "Modificar"→"OK" sostenido igual en la interfaz y en la UTD
+física (confirmado con hardware real), y el valor se escribe. Pero **el
+valor no se guarda** -- se revierte.
+
+**Confirmación definitiva (hardware real, sesión 2026-09-17): el problema
+es 100% del PLC/firmware de la UTD, no de la app.** El usuario probó
+cambiar Fecha/Hora directo desde el menú físico de la UTD (sin la app, sin
+Modbus, sin ningún paso nuestro de por medio) y **tampoco se guarda ahí**.
+Esto descarta cualquier duda de que el candado de escritura, el pulso del
+Coil 11/registro 716, o algo del lado del software estuviera interfiriendo
+-- el propio equipo, operado 100% localmente por su propio técnico, no
+sostiene un cambio de Fecha/Hora. Confirma la hipótesis de que el PLC pisa
+los registros 699-704 con su reloj real en cada ciclo de escaneo, sin
+condición que lo evite ni siquiera para una edición local -- ya
+comunicado al equipo de firmware de la UTD, no hay nada más para ajustar
+de este lado. Se intentó confirmar esta hipótesis revisando el programa
+PLC real (`MT-151.h`) que el usuario compartió parcialmente, pero las
+secciones vistas hasta ahora no muestran esa lógica explícitamente --
+pendiente que el usuario comparta el resto del programa (tiene un
+programa aparte para abrirlo) si quiere profundizar, aunque con esta
+confirmación de hardware ya no hace falta para saber que no es un
+problema nuestro.
 
 ## 2.2 Fecha/Hora: dirección de Minutos/Segundos, misterio sin resolver
 
@@ -62,15 +51,40 @@ offset, sección 3.6) son valores de 32 bits — el manual no especifica el
 orden de bytes (ABCD/DCBA/BADC/CDAB). Se asume float32 + ABCD por ahora,
 sin confirmar contra un caudal real distinto de 0.
 
-## 4. Nivel del tanque / Bomba / Setpoint
-
-No están en la especificación del Interrogador portátil — se sacaron del
-dispositivo real (commit `2973dfd`), quedan solo en el simulador de
-desarrollo. Si en algún momento se identifican los registros reales
-equivalentes (si es que existen), agregarlos ahí.
-
 ## Ya resuelto (no repetir)
 
+- **"Nivel del tanque"/"Bomba"/"Setpoint" -- confirmado que NO aplica,
+  no es algo pendiente de investigar.** Nunca fueron parte de la UTD real:
+  vienen del `CONTEXTO.md` inicial del proyecto, un ejemplo genérico de
+  aprendizaje de Modbus (simulador de tanque con bomba) armado antes de
+  tener el manual real del Interrogador portátil (investigado y
+  confirmado en el commit `2973dfd`). Ya se habían sacado del dispositivo
+  real entonces, quedando solo en `MockDataSeeder.cs` para el simulador de
+  desarrollo -- y esta sesión borró `MockDataSeeder.cs` por completo (ver
+  más abajo), así que ya no existen en ningún lado, ni real ni simulado.
+  Se limpiaron los restos muertos que quedaban en el frontend: el filtro
+  de "lecturas destacadas" de `Dashboard.jsx` (incluía esos dos nombres
+  junto a los medidores reales, nunca iban a matchear nada), el mapa de
+  traducción `i18n/registros.js` (con su comentario apuntando a
+  `MockDataSeeder.cs`, ya borrado), y las claves `dashboard.encendido`/
+  `apagado`/`registros.nivelTanque`/`registros.bomba` de `es.json`/
+  `en.json`. "Setpoint" nunca tuvo ni siquiera una clave de traducción --
+  era puramente una mención en este documento, sin ningún código atado.
+- **Alarmas: offset y polaridad -- CONFIRMADO con hardware real, no hace
+  falta el ajuste -1.** Sesión 2026-09-18: el usuario forzó dos alarmas
+  reales (Falla CA/Alimentación y Falla Comm Tx Caudal, cortando lo que
+  corresponde en el sitio) y además el ciclo normal de conexión de
+  GSM/GPRS del Mobicon, comparando la pantalla física "Estados/Alarmas"
+  de la UTD contra la pantalla Alarmas de la app al mismo tiempo. Las 6
+  coincidieron exactamente (Alimentación, Batería, Comunicación Tx
+  Caudal, GSM, GPRS, IHM) -- registros 15/29 tal cual (sin -1) y la
+  polaridad asumida (1 = alarma activa) están bien. Mismo patrón que
+  Fecha/Hora y Medidores (tampoco llevan el ajuste), a diferencia de
+  Datos del sitio/SMS/FTP que sí lo necesitaron. De paso quedó
+  revalidado en la misma prueba el arreglo de "Alarmas pegadas al
+  desconectar" (ver más abajo): mientras el equipo estuvo desconectado,
+  las 6 tarjetas mostraron "Sin dato" correctamente, no el último valor
+  congelado.
 - **La prueba real con la UTD conectada**: hecha. Responde con datos
   reales, confirmados con ModScan y con la app.
 - **Offset de direcciones**: corregido. Datos del sitio/SMS/FTP necesitan
@@ -188,10 +202,36 @@ equivalentes (si es que existen), agregarlos ahí.
   máximo, nunca más -- de paso corrigió una superposición real entre
   Contraseña (183-199) y Carpeta (198-214) que databa de antes de esta
   sesión.
-- **Envío real de SMS/FTP**: confirmado con hardware real para FTP (botón
-  "Enviar" dispara `RegistroFtpTipoMensaje`+`CoilEnvioFtp`). SMS comparte
-  el mismo código pero no se probó de forma independiente (ver pendiente
-  2 arriba).
+- **Alarmas/GSM/GPRS se quedaban "pegadas" al desconectar el equipo
+  físico**: `GET .../alarmas` devuelve el último valor leído del registro
+  sin ningún chequeo de antigüedad (`UltimoValorAsync`) -- al desconectar
+  la UTD, esa lectura vieja se seguía mostrando como si todo siguiera
+  bien (mismo síntoma que ya se había resuelto para el badge "En
+  línea"/"Desconectado" del topbar, pero no se había aplicado acá).
+  Corregido reutilizando el mismo booleano `equipoConectado`
+  (`useEquipoConectado`, exige una lectura real de algún registro en los
+  últimos 20s) en `useAlarmas`: mientras el equipo no esté conectado, la
+  pantalla Alarmas y las tarjetas GSM/GPRS/IHM de SMS/FTP muestran "sin
+  dato" en vez del último valor congelado.
+- **"Enviado" no significa que el SMS ya salió -- el botón ahora espera a
+  GSM/GPRS.** El usuario confirmó con hardware real: al conectar la UTD y
+  apretar "Enviar", la app dice "Mensaje enviado" de inmediato (eso solo
+  confirma que la UTD aceptó el comando por Modbus), pero el SMS de
+  verdad sale recién cuando el **Mobicon** (el módulo GSM/GPRS del sitio,
+  sin relación con los registros de la UTD -- sección 2 de
+  `CONTEXTONuevo.md`) termina de conectarse a la red después de prender.
+  Se agregó un gate en vivo: el botón "Enviar" de la pantalla SMS queda
+  deshabilitado (con tooltip explicando por qué) hasta que las tarjetas
+  GSM y GPRS de esa misma pantalla digan "Conectado" (`FichaSms.jsx`,
+  usa el mismo `GET .../alarmas` que ya alimentaba esas tarjetas).
+- **Envío real de SMS/FTP**: confirmado con hardware real para ambos.
+  Botón "Enviar" (FTP: `RegistroFtpTipoMensaje`+`CoilEnvioFtp`). Para SMS,
+  además, se confirmó el **envío automático programado**: se cambia y
+  guarda la Hora/Minuto de envío desde la app, y la UTD real manda el
+  mensaje sola cuando llega esa hora -- confirma que
+  `RegistroSmsTipoMensaje`/`CoilEnvioSms` (23/25, implementados por
+  analogía con FTP) están bien, y que el flujo completo (guardar
+  horario + disparo automático del lado UTD) funciona de punta a punta.
 - **Pantalla SMS sin botón "Guardar"**: Número/Hora/Minuto de envío nunca
   se podían guardar. Agregado.
 - **Alarmas no se refrescaba solo (rojo→verde)**: había que salir y
@@ -206,8 +246,11 @@ equivalentes (si es que existen), agregarlos ahí.
   guardado automático") -- se volvió al flujo original de botón
   "Guardar" + candado tomado/devuelto por guardado puntual en las tres
   pantallas, conservando el envío real de SMS/FTP que sí se mantuvo.
-- **Fecha/Hora -- flujo de dos pasos Modificar/Guardar**: implementado
-  calcando el comportamiento físico real del equipo (ver
-  `CONTEXTONuevo.md` sección 3.1). Confirmado que la escritura en sí
-  funciona (se ve el cambio en la UTD física); el PLC revirtiéndolo solo
-  después es un problema de fondo aparte, ver pendiente 2.1 arriba.
+- **Fecha/Hora -- flujo de dos pasos Modificar/Guardar (v3)**: implementado
+  calcando el comportamiento físico real del equipo -- Coil 11 + Registro
+  716 sostenidos durante toda la edición, no un pulso corto (ver
+  `CONTEXTONuevo.md` sección 3.1). Confirmado con hardware real que el
+  botón se refleja igual en la app y en la UTD física ("Modificar"→"OK"
+  sostenido). El PLC revirtiendo el valor guardado es un problema de
+  fondo aparte, ahora confirmado 100% ajeno a la app (ver pendiente 2.1
+  arriba -- ni editando directo en el menú físico de la UTD se guarda).
