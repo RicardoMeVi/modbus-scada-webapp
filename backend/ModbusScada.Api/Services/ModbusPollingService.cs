@@ -23,20 +23,30 @@ public class ModbusPollingService : BackgroundService
     private readonly ModbusFactory _modbusFactory = new();
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2.5);
 
-    // Antes en 6 (15s): un cambio hecho directo en la UTD física (no desde
-    // la app) tardaba hasta 15s en reflejarse acá, encima del refresco del
-    // frontend (ver REFRESCO_MS en useDispositivos.js). En 3 queda en 7.5s
-    // -- la mitad, sin acercarse a cada ciclo (1), que le daría demasiado
-    // uso al bus RS-485 compartido (un solo maestro) a costa de las
-    // lecturas en vivo, que comparten la misma conexión serial.
-    private const int CiclosPorLecturaDeSitio = 3;
+    // Ya no es el mecanismo principal para detectar un cambio hecho directo
+    // en el panel físico de la UTD -- ese trabajo lo hace ahora el watch del
+    // registro de control (ver DetectarControlExternoAsync más abajo),
+    // mucho más rápido (un ciclo, ~2.5s) y sin sondear los ~16 campos a
+    // ciegas. Este intervalo queda como red de respaldo nomás, bien
+    // espaciado, por si ese watch se perdiera alguna transición (ej. la app
+    // estuvo cerrada un instante justo en el momento exacto del cambio).
+    private const int CiclosPorLecturaDeSitio = 30;
 
-    // Respaldo cada ~5 min (60 ciclos x 5s): si por lo que sea nadie guardó
-    // Fecha/Hora manualmente en un rato, esto la mantiene razonablemente al
-    // día. El guardado manual desde la pantalla (RealModbusWriter.
-    // GuardarFechaHoraAsync) sigue siendo el camino principal.
+    // Respaldo cada ~2.5 min (60 ciclos x 2.5s): si por lo que sea nadie
+    // guardó Fecha/Hora manualmente en un rato, esto la mantiene
+    // razonablemente al día. El guardado manual desde la pantalla
+    // (RealModbusWriter.GuardarFechaHoraAsync) sigue siendo el camino
+    // principal.
     private const int CiclosPorSincronizarReloj = 60;
     private int _ciclo;
+
+    // Último valor observado del registro de control de escritura (26) por
+    // dispositivo, y si en ese momento YA sabíamos que había alguien con
+    // control (nuestra propia sesión de "Unidad de Verificación", ver
+    // SiteConfigModbusIO.HaySesionActiva) -- para distinguir "está en 1
+    // porque somos nosotros" de "está en 1 porque alguien activó el menú
+    // físico de la UTD". Ver DetectarControlExternoAsync.
+    private readonly Dictionary<int, bool> _controlExternoActivo = new();
 
     public ModbusPollingService(
         IServiceScopeFactory scopeFactory,
@@ -248,9 +258,62 @@ public class ModbusPollingService : BackgroundService
         await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
     }
 
+    // Lee el registro de control de escritura (26) para detectar si alguien
+    // activó el menú físico de "Unidad de Verificación" de la UTD mientras
+    // nosotros no teníamos ninguna sesión propia abierta (HaySesionActiva).
+    // Como esto corre adentro del mismo candado por dispositivo que
+    // serializa cualquier escritura nuestra (BloquearAsync en
+    // PollDeviceRtuAsync/PollDeviceAsync), nunca puede "pescar" una de
+    // nuestras propias escrituras puntuales a mitad de camino -- para
+    // cuando este chequeo corre, esa escritura ya soltó el control del
+    // todo, o hay una sesión sostenida (que HaySesionActiva sí ve), o es
+    // genuinamente externo.
+    //
+    // Devuelve true justo en el ciclo en que ese control externo se SUELTA
+    // (26 vuelve a 0) -- ese es el momento de forzar una relectura completa
+    // de "Datos del sitio", por si cambiaron algo mientras lo tenían
+    // tomado. Best-effort: una falla acá no debe tumbar el resto del ciclo,
+    // simplemente no detecta nada esta vez y se reintenta el próximo.
+    private async Task<bool> DetectarControlExternoLiberadoAsync(IModbusMaster master, Dispositivo dispositivo)
+    {
+        try
+        {
+            var leido = await master.ReadHoldingRegistersAsync(
+                dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroControlEscritura, 1);
+            bool controlExternoAhora = leido[0] != 0 && !SiteConfigModbusIO.HaySesionActiva(dispositivo.Id);
+
+            _controlExternoActivo.TryGetValue(dispositivo.Id, out var estabaActivo);
+            _controlExternoActivo[dispositivo.Id] = controlExternoAhora;
+
+            return estabaActivo && !controlExternoAhora;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex,
+                "No se pudo leer el registro de control de escritura para detectar actividad externa en {Nombre}.",
+                dispositivo.Nombre);
+            return false;
+        }
+    }
+
     private async Task LeerYPublicarRegistrosAsync(
         AppDbContext db, Dispositivo dispositivo, IModbusMaster master, bool leerConfigSitio, bool sincronizarReloj, CancellationToken stoppingToken)
     {
+        // No pisar una edición de Fecha/Hora en curso desde la pantalla
+        // (Modificar -> editar -> Guardar, ver FichaFechaHora.jsx): ese
+        // flujo manual usa el mismo mecanismo de entrar/salir modo edición
+        // que este respaldo automático, y los dos a la vez podían pelearse
+        // por el mismo estado en la UTD. Se reintenta el próximo ciclo
+        // (CiclosPorSincronizarReloj, ~2.5min) -- no hace falta que sea
+        // exacto, es solo un respaldo.
+        if (sincronizarReloj && SiteConfigModbusIO.HaySesionActiva(dispositivo.Id))
+        {
+            _logger.LogDebug(
+                "Respaldo de Fecha/Hora pospuesto para {Nombre}: hay una sesión de Unidad de Verificación activa.",
+                dispositivo.Nombre);
+            sincronizarReloj = false;
+        }
+
         if (sincronizarReloj)
         {
             // Antes de leer, para que la lectura de este mismo ciclo (más
@@ -310,6 +373,19 @@ public class ModbusPollingService : BackgroundService
                     Valor = valor,
                     Timestamp = DateTime.UtcNow
                 }, stoppingToken);
+        }
+
+        // Lectura rápida y barata (un solo registro) para detectar si
+        // alguien tomó el control de escritura desde el menú físico de la
+        // UTD mientras nosotros no tenemos ninguna sesión propia abierta --
+        // ver DetectarControlExternoAsync. Si la respuesta es que justo
+        // ahora lo soltaron, fuerza una relectura completa de "Datos del
+        // sitio" en ESTE mismo ciclo, sin esperar al próximo barrido
+        // periódico (CiclosPorLecturaDeSitio, que quedó como red de
+        // respaldo bien espaciada).
+        if (await DetectarControlExternoLiberadoAsync(master, dispositivo))
+        {
+            leerConfigSitio = true;
         }
 
         if (leerConfigSitio)

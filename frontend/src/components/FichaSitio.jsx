@@ -4,6 +4,7 @@ import { actualizarDatosSitio } from "../api";
 import { Toast } from "./Toast";
 import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
+import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
 // RFC mexicano: 3-4 letras (persona moral/física) + 6 dígitos (fecha) + 3
 // caracteres de homoclave = 12 o 13 caracteres en total.
@@ -55,6 +56,7 @@ export function FichaSitio({ dispositivo, conectado }) {
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null); // "ok" | "error" | null
   const [mostrarContrasena, setMostrarContrasena] = useState(false);
+  useAvisarCambiosSinGuardar(editando);
   // Snapshot de lo que se guardó y confirmó la última vez (todo o nada:
   // el backend ya escribió y releyó del equipo real antes de responder
   // "ok"). useDispositivos solo refresca cada 10s por REST -- justo
@@ -89,6 +91,13 @@ export function FichaSitio({ dispositivo, conectado }) {
   const longitudInvalida = longitudNum !== null && (longitudNum < -180 || longitudNum > 180);
 
   const hayErrores = rfcInvalido || latitudInvalida || longitudInvalida;
+
+  // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
+  // formulario) -- comparando contra lo último confirmado por el equipo.
+  const original = camposDesde(dispositivo, conectado);
+  const esModificado = (clave) => String(campos[clave] ?? "") !== String(original[clave] ?? "");
+  const claseCampo = (clave, ...otras) =>
+    [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
@@ -168,6 +177,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsm}
+              className={claseCampo("nsm")}
               disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsm", e.target.value, 17)}
             />
@@ -182,7 +192,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.rfc}
-              className={rfcInvalido ? "campo-invalido" : undefined}
+              className={claseCampo("rfc", rfcInvalido && "campo-invalido")}
               disabled={guardando}
               onChange={(e) => actualizarRfc(e.target.value)}
             />
@@ -198,6 +208,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsue}
+              className={claseCampo("nsue")}
               disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsue", e.target.value, 17)}
             />
@@ -212,6 +223,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.unidadVerificacion}
+              className={claseCampo("unidadVerificacion")}
               disabled={guardando}
               onChange={(e) => actualizarCampo("unidadVerificacion", e.target.value)}
             />
@@ -226,6 +238,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.nsut}
+              className={claseCampo("nsut")}
               disabled={guardando}
               onChange={(e) => actualizarConLargoMaximo("nsut", e.target.value, 17)}
             />
@@ -242,6 +255,7 @@ export function FichaSitio({ dispositivo, conectado }) {
               type={mostrarContrasena ? "text" : "password"}
               inputMode="numeric"
               value={campos.contrasenaUtd}
+              className={claseCampo("contrasenaUtd")}
               disabled={guardando}
               onChange={(e) => actualizarContrasenaUtd(e.target.value)}
             />
@@ -278,7 +292,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             <input
               type="text"
               inputMode="decimal"
-              className={latitudInvalida ? "campo-invalido" : undefined}
+              className={claseCampo("latitud", latitudInvalida && "campo-invalido")}
               value={campos.latitud}
               disabled={guardando}
               onChange={(e) => actualizarLatitud(e.target.value)}
@@ -296,7 +310,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             <input
               type="text"
               inputMode="decimal"
-              className={longitudInvalida ? "campo-invalido" : undefined}
+              className={claseCampo("longitud", longitudInvalida && "campo-invalido")}
               value={campos.longitud}
               disabled={guardando}
               onChange={(e) => actualizarLongitud(e.target.value)}

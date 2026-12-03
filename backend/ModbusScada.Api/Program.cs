@@ -204,6 +204,56 @@ app.Lifetime.ApplicationStopping.Register(() =>
     {
         logger.LogWarning(ex, "No se pudo soltar el candado de escritura sostenido al apagar la app.");
     }
+
+    // A pedido: que la app funcione más parecido a la UTD física vieja --
+    // se conecta, lee, se edita, se desconecta, y no queda nada guardado de
+    // una sesión a la otra. Un valor cacheado (sobre todo ContrasenaUtd) que
+    // sobrevive entre aperturas de la app puede quedar desactualizado si se
+    // cambió algo directo en el panel físico de la UTD mientras la app
+    // estaba cerrada -- eso fue justo la causa de un PIN correcto que la
+    // app rechazaba como "incorrecto".
+    //
+    // Deliberadamente NO se borra todo el dispositivo: PuertoSerial (y el
+    // resto de la config de conexión: Conexion/IpAddress/Puerto/SlaveId)
+    // se mantiene para no perder la detección automática ya hecha -- sin
+    // esto, cada apertura tendría que volver a escanear puertos desde cero.
+    // Tampoco se borra la fila en sí (Id/Nombre), solo se vacían los campos
+    // que el equipo real tiene que volver a confirmar frescos. El
+    // historial de lecturas se borra entero -- a pedido, "Exportar
+    // reporte" ya no tiene que funcionar sin el equipo conectado.
+    try
+    {
+        foreach (var dispositivo in db.Dispositivos)
+        {
+            dispositivo.Nsm = null;
+            dispositivo.Nsue = null;
+            dispositivo.Nsut = null;
+            dispositivo.Rfc = null;
+            dispositivo.UnidadVerificacion = null;
+            dispositivo.ContrasenaUtd = null;
+            dispositivo.Latitud = null;
+            dispositivo.Longitud = null;
+            dispositivo.SmsNumero = null;
+            dispositivo.SmsHoraEnvio = null;
+            dispositivo.SmsMinutoEnvio = null;
+            dispositivo.SmsTipoMensaje = null;
+            dispositivo.FtpIpServidor = null;
+            dispositivo.FtpUsuario = null;
+            dispositivo.FtpContrasena = null;
+            dispositivo.FtpCarpeta = null;
+            dispositivo.FtpHoraEnvio = null;
+            dispositivo.FtpMinutoEnvio = null;
+            dispositivo.FtpTipoMensaje = null;
+            dispositivo.ConfiguracionSitioLeidaEn = null;
+        }
+
+        db.LecturasHistoricas.RemoveRange(db.LecturasHistoricas);
+        db.SaveChanges();
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "No se pudo limpiar la configuración de sitio/historial al apagar la app.");
+    }
 });
 
 app.Run();

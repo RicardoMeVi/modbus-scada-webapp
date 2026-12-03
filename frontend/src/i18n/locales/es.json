@@ -10,8 +10,6 @@
     "desconectado": "Desconectado",
     "volverSitio": "← Pantalla del sitio",
     "panelControl": "Panel de control",
-    "slave": "slave",
-    "sinPuerto": "sin puerto",
     "noHayDispositivos": "No hay dispositivos configurados todavía.",
     "cerrar": "Cerrar",
     "mostrarContrasena": "Mostrar contraseña",
@@ -26,20 +24,24 @@
     "leyendaTipoMensaje": "1 = Mensaje de UV · 3 = Mensaje de prueba",
     "hrs": "hrs",
     "guardadoOk": "Guardado correctamente.",
-    "guardadoError": "No se pudo guardar. Intentá de nuevo.",
+    "guardadoError": "No se pudo guardar. Intenta de nuevo.",
     "tema": "Tema",
     "temaClaro": "Cambiar a tema claro",
     "temaOscuro": "Cambiar a tema oscuro",
-    "idioma": "Idioma",
     "exportarReporte": "Exportar reporte",
     "exportando": "Exportando…",
-    "exportarError": "No se pudo generar el reporte. Intentá de nuevo.",
+    "exportarError": "No se pudo generar el reporte. Intenta de nuevo.",
     "exportarListo": "Reporte descargado en la carpeta de Descargas.",
-    "avisoNoSostenido": "{{dispositivo}}: el cambio en '{{campos}}' no se sostuvo en el equipo. Volvé a intentar.",
-    "avisoContrasenaDefault": "Estás usando la contraseña por defecto (1). Cambiala desde \"Datos del sitio\" antes de dejar el equipo instalado."
+    "avisoNoSostenido": "{{dispositivo}}: el cambio en '{{campos}}' no se sostuvo en el equipo. Vuelve a intentar.",
+    "avisoContrasenaDefault": "Estás usando la contraseña por defecto (1). Cámbiala desde \"Datos del sitio\" antes de dejar el equipo instalado.",
+    "confirmarSalirSinGuardar": "Tienes modificaciones pendientes en {{seccion}}. Si sales ahora, se perderán los datos ingresados.",
+    "cambiosSinGuardarTitulo": "Cambios sin guardar",
+    "salirSinGuardar": "Salir sin guardar",
+    "cancelar": "Cancelar",
+    "sinConexionAviso": "No se están recibiendo datos del equipo todavía.",
+    "sinConexionBoton": "Configurar conexión"
   },
   "sidebar": {
-    "dashboard": "Dashboard",
     "datosSitio": "Datos del sitio",
     "conexion": "Conexión",
     "mensajeSms": "Mensaje (SMS)",
@@ -47,15 +49,6 @@
     "fechaHora": "Fecha / Hora",
     "alarmas": "Alarmas",
     "medidores": "Medidores"
-  },
-  "dashboard": {
-    "titulo": "Dashboard",
-    "conexionTiempoReal": "Conexión en tiempo real",
-    "sitiosConfigurados": "Sitios configurados",
-    "sitioPrincipal": "Sitio principal",
-    "lecturasEnVivo": "Lecturas en vivo",
-    "sinConexionAviso": "No se están recibiendo datos del equipo todavía.",
-    "sinConexionBoton": "Configurar conexión"
   },
   "datosSitio": {
     "titulo": "Datos del sitio",
@@ -68,7 +61,7 @@
     "latitud": "Latitud",
     "longitud": "Longitud",
     "toastOk": "Datos del sitio guardados correctamente.",
-    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
+    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisa la conexión.",
     "rfcInvalido": "El RFC debe tener un formato válido (12-13 caracteres: letras, fecha y homoclave).",
     "latitudInvalida": "La latitud debe estar entre -90 y 90.",
     "longitudInvalida": "La longitud debe estar entre -180 y 180."
@@ -79,15 +72,15 @@
     "detectarAutomaticamente": "Detectar automáticamente",
     "detectando": "Detectando…",
     "encontrado": "Equipo encontrado en {{puerto}}.",
-    "noEncontrado": "No se encontró ningún equipo respondiendo. Elegí el puerto de la lista.",
+    "noEncontrado": "No se encontró ningún equipo respondiendo. Elige el puerto de la lista.",
     "seleccionarPuerto": "Seleccionar puerto",
     "actualizarLista": "Actualizar lista de puertos",
     "sinPuertos": "Windows no detecta ningún puerto COM conectado ahora mismo.",
     "listaActualizada": "Lista de puertos actualizada.",
     "listaError": "No se pudo actualizar la lista de puertos.",
     "toastOk": "Configuración de conexión guardada. Esto no confirma que el equipo esté respondiendo todavía.",
-    "toastError": "No se pudo guardar. Intentá de nuevo.",
-    "bloqueadoConectado": "El equipo ya está conectado y respondiendo. Para cambiar el puerto, primero desconectalo."
+    "toastError": "No se pudo guardar. Intenta de nuevo.",
+    "bloqueadoConectado": "El equipo ya está conectado y respondiendo. Para cambiar el puerto, primero desconéctalo."
   },
   "sms": {
     "titulo": "Mensaje (SMS)",
@@ -96,15 +89,14 @@
     "horaEnvioAutomatico": "Hora de envío automático",
     "tipoMensaje": "Tipo de mensaje",
     "numeroInvalido": "El número de teléfono debe tener 10 dígitos.",
-    "enviarBoton": "Enviar mensaje",
+    "enviarBoton": "Guardar y enviar",
     "enviando": "Enviando",
-    "completaCampos": "Completá el número y la hora de envío automático para poder enviar.",
-    "cambiosSinGuardar": "Guardá los cambios antes de enviar: el mensaje de prueba usa el número ya guardado, no el que estás editando.",
-    "esperandoGsmGprs": "Esperá a que el Mobicon conecte GSM y GPRS (tarjetas de abajo) antes de enviar.",
+    "completaCampos": "Completa el número y la hora de envío automático para poder enviar.",
+    "esperandoGsmGprs": "Espera a que el Mobicon conecte GSM y GPRS (tarjetas de abajo) antes de enviar.",
     "toastGuardadoOk": "Configuración de SMS guardada correctamente.",
     "toastEnviado": "Mensaje enviado correctamente.",
-    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
-    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisá la conexión.",
+    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisa la conexión.",
+    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisa la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "IHM"
@@ -119,11 +111,11 @@
     "tipoMensaje": "Tipo de mensaje",
     "enviarBoton": "Enviar mensaje",
     "enviando": "Enviando",
-    "completaCampos": "Completá la IP, usuario, contraseña y carpeta para poder guardar.",
+    "completaCampos": "Completa la IP, usuario, contraseña y carpeta para poder guardar.",
     "toastOk": "Configuración de FTP guardada correctamente.",
     "toastEnviado": "Mensaje enviado correctamente.",
-    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisá la conexión.",
-    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisá la conexión.",
+    "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisa la conexión.",
+    "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisa la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
     "ihm": "IHM"
@@ -168,19 +160,19 @@
     "expulsar": "Expulsar USB",
     "guardadoOk": "Bitácora guardada en la memoria USB.",
     "guardadoError": "No se pudo guardar la bitácora en la memoria USB.",
-    "expulsadoOk": "Memoria USB expulsada de forma segura. Ya podés retirarla.",
-    "expulsadoError": "No se pudo expulsar la memoria de forma segura. Esperá unos segundos y probá de nuevo."
+    "expulsadoOk": "Memoria USB expulsada de forma segura. Ya puedes retirarla.",
+    "expulsadoError": "No se pudo expulsar la memoria de forma segura. Espera unos segundos y prueba de nuevo."
   },
   "modal": {
     "titulo": "Contraseña Unidad de Verificación",
-    "placeholder": "Ingresá el PIN",
+    "placeholder": "Ingresa el PIN",
     "pinIncorrecto": "PIN incorrecto",
     "sinConexion": "No se pudo conectar con el backend. ¿Está corriendo?",
     "validar": "Validar"
   },
   "errorBoundary": {
     "titulo": "Ocurrió un error al mostrar esta sección",
-    "mensaje": "Probá de nuevo. Si el problema sigue, recargá la página.",
+    "mensaje": "Prueba de nuevo. Si el problema sigue, recarga la página.",
     "reintentar": "Reintentar"
   },
   "seccionPendiente": {

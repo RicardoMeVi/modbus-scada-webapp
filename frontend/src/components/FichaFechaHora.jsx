@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { modificarFechaHora, guardarFechaHora } from "../api";
 import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
+import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
 // `nombre` tiene que quedarse en español: es el nombre real del
 // RegistroModbus en el backend (ver MockDataSeeder.cs) y se usa para
@@ -71,6 +72,7 @@ export function FichaFechaHora({ registros, lecturas }) {
   // él (haya salido bien o mal -- el backend sale del modo edición pase lo
   // que pase, ver GuardarFechaHoraAsync).
   const [editando, setEditando] = useState(false);
+  useAvisarCambiosSinGuardar(editando);
   const [campos, setCampos] = useState({});
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
@@ -96,6 +98,15 @@ export function FichaFechaHora({ registros, lecturas }) {
   // el dato crudo tal cual -- a pedido, solo Segundos tiquetea.
   const segundosBaseRef = useRef(null); // { valor, momento }
   const [, forzarRenderReloj] = useState(0);
+  // Snapshot de `campos` tomado justo cuando "Modificar" confirma el modo
+  // edición -- para resaltar SOLO el/los campo(s) que el técnico realmente
+  // tocó durante esta sesión de edición, no los 6 (que se escriben todos
+  // juntos por el bloque contiguo, pero eso no significa que el usuario los
+  // haya cambiado a todos).
+  const valoresAlEntrarRef = useRef(null);
+  const esModificado = (clave) =>
+    valoresAlEntrarRef.current !== null &&
+    String(campos[clave] ?? "") !== String(valoresAlEntrarRef.current[clave] ?? "");
 
   useEffect(() => {
     if (editando) return;
@@ -188,6 +199,7 @@ export function FichaFechaHora({ registros, lecturas }) {
     setEstado(null);
     try {
       await modificarFechaHora(dispositivoId);
+      valoresAlEntrarRef.current = { ...campos };
       setEditando(true);
     } catch {
       setEstado("error");
@@ -230,6 +242,7 @@ export function FichaFechaHora({ registros, lecturas }) {
     } catch {
       setEstado("error");
     } finally {
+      valoresAlEntrarRef.current = null;
       setEditando(false);
       setGuardando(false);
     }
@@ -263,13 +276,16 @@ export function FichaFechaHora({ registros, lecturas }) {
       <div className="ficha-fecha-grid">
           {CAMPOS.map(({ labelKey, clave, min, max, maxDigitos }) => {
             const invalido = (clave === "dia" && diaInvalido) || (clave === "anio" && anioInvalido);
+            const clases = [esModificado(clave) && "campo-modificado", invalido && "campo-invalido"]
+              .filter(Boolean)
+              .join(" ");
             return (
               <label key={clave}>
                 {t(labelKey).toUpperCase()}
                 <input
                   type="text"
                   inputMode="numeric"
-                  className={invalido ? "campo-invalido" : undefined}
+                  className={clases || undefined}
                   value={valorMostrado(clave)}
                   disabled={guardando || !editando}
                   onChange={(e) => actualizarCampo(clave, e.target.value, min, max, maxDigitos)}

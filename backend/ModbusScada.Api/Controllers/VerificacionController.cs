@@ -89,7 +89,10 @@ public class VerificacionController : ControllerBase
             {
                 await _modbusWriter.TerminarSesionEscrituraAsync(dispositivo);
             }
-            catch (Exception ex) 
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo terminar la sesión de escritura sostenida para el dispositivo {Nombre}", dispositivo.Nombre);
+            }
         }
 
         return Ok();

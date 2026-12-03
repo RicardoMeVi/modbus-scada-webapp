@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useDispositivos } from "../hooks/useDispositivos";
 import { IconoSeccion } from "../components/icons/IconoSeccion";
-import { InsigniaDispositivo } from "../components/InsigniaDispositivo";
 import { CardTextura } from "../components/layout/CardTextura";
 import { traducirNombreRegistro } from "../i18n/registros";
 import { EncabezadoPagina } from "../components/EncabezadoPagina";
@@ -12,13 +11,30 @@ import { EncabezadoPagina } from "../components/EncabezadoPagina";
 // implementarse.
 const NOMBRES_MEDIDORES = ["Caudal instantáneo", "Totalizado"];
 
-export function Medidores({ lecturas }) {
+export function Medidores({ lecturas, onNavegar }) {
   const { t } = useTranslation();
   const { dispositivos, cargando } = useDispositivos();
 
+  const dispositivo = dispositivos[0];
+
+  // Ver comentario igual en el viejo Dashboard.jsx (ahora retirado, esta
+  // pantalla pasó a ser la de inicio): si nunca llegó ninguna lectura
+  // real, mostramos un aviso con acceso directo a "Conexión" en vez de
+  // dejar que el técnico adivine por qué todo dice "0.00".
+  const hayLecturasReales = dispositivo?.registros.some((r) => lecturas[r.id] != null);
+
   return (
     <div>
-      <EncabezadoPagina titulo={t("medidores.titulo")} dispositivo={dispositivos[0]} />
+      <EncabezadoPagina titulo={t("medidores.titulo")} dispositivo={dispositivo} />
+
+      {dispositivo && !hayLecturasReales && (
+        <div className="banner-sin-conexion">
+          <span>{t("comun.sinConexionAviso")}</span>
+          <button type="button" className="banner-cta" onClick={() => onNavegar("conexion")}>
+            {t("comun.sinConexionBoton")}
+          </button>
+        </div>
+      )}
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
       {!cargando && dispositivos.length === 0 && (
@@ -38,8 +54,7 @@ export function Medidores({ lecturas }) {
                   <IconoSeccion id="medidor-icon" size={24} />
                 </div>
                 <div>
-                  <h3>{dispositivo.nombre}</h3>
-                  <InsigniaDispositivo dispositivo={dispositivo} />
+                  <h3>{t("medidores.titulo")}</h3>
                 </div>
               </div>
 

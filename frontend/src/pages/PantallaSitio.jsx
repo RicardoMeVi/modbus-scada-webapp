@@ -7,7 +7,6 @@ import { useEquipoConectado } from "../hooks/useEquipoConectado";
 import { ModalVerificacion } from "../components/ModalVerificacion";
 import { CargandoSenal } from "../components/CargandoSenal";
 import { BotonTema } from "../components/layout/BotonTema";
-import { SelectorIdioma } from "../components/layout/SelectorIdioma";
 import logo from "../assets/Logo.png";
 import "./PantallaSitio.css";
 
@@ -39,7 +38,14 @@ import "./PantallaSitio.css";
 // algo parecido: ante una falla de comunicación muestra un mensaje
 // explícito en pantalla en vez de bloquear todo en silencio (confirmado
 // por Mariam Hernández, que lo operó).
-const TimeoutSinSenalMs = 15_000;
+//
+// Bajado de 15s a 11s a pedido (se sentía lento) -- punto medio a
+// propósito: se mantiene por encima del peor caso de ~10s de la doble
+// confirmación de Contraseña UTD de arriba (margen más chico que antes,
+// pero sigue ahí) para no reintroducir el bug que ese mecanismo ya había
+// resuelto (PIN nuevo y correcto rebotando como "incorrecto" si el loader
+// se destapa antes de que la confirmación termine).
+const TimeoutSinSenalMs = 11_000;
 
 const NOMBRES_HERO = ["Caudal instantáneo", "Totalizado"];
 
@@ -100,7 +106,6 @@ export function PantallaSitio() {
     <div className="pantalla-sitio">
       <div className="pantalla-sitio-verificacion">
         <div className="acciones-topbar">
-          <SelectorIdioma />
           <BotonTema />
         </div>
         <span className="etiqueta-verificacion">{t("pantallaSitio.unidadVerificacion")}</span>

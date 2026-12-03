@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useDispositivos } from "../hooks/useDispositivos";
 import { IconoSeccion } from "../components/icons/IconoSeccion";
-import { InsigniaDispositivo } from "../components/InsigniaDispositivo";
 import { CardTextura } from "../components/layout/CardTextura";
 import { FichaSitio } from "../components/FichaSitio";
 import { EncabezadoPagina } from "../components/EncabezadoPagina";
@@ -35,8 +34,7 @@ export function DatosDelSitio({ conectado }) {
                 <IconoSeccion id="site-icon" size={24} />
               </div>
               <div>
-                <h3>{dispositivo.nombre}</h3>
-                <InsigniaDispositivo dispositivo={dispositivo} />
+                <h3>{t("datosSitio.titulo")}</h3>
               </div>
             </div>
 

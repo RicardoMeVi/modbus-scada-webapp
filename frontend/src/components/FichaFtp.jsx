@@ -6,6 +6,7 @@ import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
 import { useAlarmas } from "../hooks/useAlarmas";
+import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
 const CLAVES_CAMPOS = ["ipServidor", "usuario", "contrasena", "carpeta", "horaEnvio", "minutoEnvio", "tipoMensaje"];
 
@@ -59,6 +60,7 @@ export function FichaFtp({ dispositivo, conectado }) {
   // que no se vea "volver" al dato viejo por unos segundos después de
   // guardar.
   const ultimoGuardadoRef = useRef(null);
+  useAvisarCambiosSinGuardar(editando);
 
   // useDispositivos refresca cada 10s (ver ese hook) -- sin este efecto, la
   // pantalla se quedaba con el snapshot del primer render para siempre
@@ -86,6 +88,15 @@ export function FichaFtp({ dispositivo, conectado }) {
   // campo solo respeta el largo máximo real y muestra/guarda lo que haya.
   const faltanCampos = campos.ipServidor === "" || campos.usuario === "" || campos.contrasena === "" || campos.carpeta === "";
   const hayErrores = faltanCampos;
+
+  // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
+  // formulario) -- comparando contra lo último confirmado por el equipo.
+  // "tipoMensaje" queda afuera a propósito: nunca se persiste (ver
+  // camposDesde/guardar), es solo el selector del envío puntual, así que
+  // nunca cuenta como "cambio sin guardar".
+  const original = camposDesde(dispositivo, conectado);
+  const esModificado = (clave) => String(campos[clave] ?? "") !== String(original[clave] ?? "");
+  const claseCampo = (clave) => (esModificado(clave) ? "campo-modificado" : undefined);
 
   const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
@@ -226,6 +237,7 @@ export function FichaFtp({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.ipServidor}
+              className={claseCampo("ipServidor")}
               disabled={guardando || enviando}
               onChange={(e) => actualizarIp(e.target.value)}
             />
@@ -238,7 +250,7 @@ export function FichaFtp({ dispositivo, conectado }) {
             <span className="icono-campo-izq">
               <IconoSeccion id="usuario-icon"  />
             </span>
-            <input value={campos.usuario} disabled={guardando || enviando} onChange={(e) => actualizarUsuario(e.target.value)} />
+            <input value={campos.usuario} className={claseCampo("usuario")} disabled={guardando || enviando} onChange={(e) => actualizarUsuario(e.target.value)} />
             <BotonCopiar valor={campos.usuario} />
           </div>
         </label>
@@ -252,6 +264,7 @@ export function FichaFtp({ dispositivo, conectado }) {
             <input
               type={mostrarContrasena ? "text" : "password"}
               value={campos.contrasena}
+              className={claseCampo("contrasena")}
               disabled={guardando || enviando}
               onChange={(e) => actualizarContrasena(e.target.value)}
             />
@@ -285,7 +298,7 @@ export function FichaFtp({ dispositivo, conectado }) {
             <span className="icono-campo-izq">
               <IconoSeccion id="carpeta-icon" />
             </span>
-            <input value={campos.carpeta} disabled={guardando || enviando} onChange={(e) => actualizarCarpeta(e.target.value)} />
+            <input value={campos.carpeta} className={claseCampo("carpeta")} disabled={guardando || enviando} onChange={(e) => actualizarCarpeta(e.target.value)} />
             <BotonCopiar valor={campos.carpeta} />
           </div>
         </label>
@@ -304,6 +317,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 max="23"
                 required={true}
                 value={campos.horaEnvio}
+                className={claseCampo("horaEnvio")}
                 disabled={guardando || enviando}
                 onChange={(e) => actualizarHora(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("horaEnvio", e.target.value)}
@@ -321,6 +335,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 max="59"
                 required={true}
                 value={campos.minutoEnvio}
+                className={claseCampo("minutoEnvio")}
                 disabled={guardando || enviando}
                 onChange={(e) => actualizarMinuto(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("minutoEnvio", e.target.value)}

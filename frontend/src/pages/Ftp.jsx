@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useDispositivos } from "../hooks/useDispositivos";
 import { IconoSeccion } from "../components/icons/IconoSeccion";
-import { InsigniaDispositivo } from "../components/InsigniaDispositivo";
 import { CardTextura } from "../components/layout/CardTextura";
 import { FichaFtp } from "../components/FichaFtp";
 import { EncabezadoPagina } from "../components/EncabezadoPagina";
@@ -30,8 +29,7 @@ export function Ftp({ conectado }) {
                 <IconoSeccion id="ftp-icon" size={24} />
               </div>
               <div>
-                <h3>{dispositivo.nombre}</h3>
-                <InsigniaDispositivo dispositivo={dispositivo} />
+                <h3>{t("ftp.titulo")}</h3>
               </div>
             </div>
 

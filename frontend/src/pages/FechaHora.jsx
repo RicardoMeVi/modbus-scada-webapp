@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useDispositivos } from "../hooks/useDispositivos";
 import { IconoSeccion } from "../components/icons/IconoSeccion";
-import { InsigniaDispositivo } from "../components/InsigniaDispositivo";
 import { CardTextura } from "../components/layout/CardTextura";
 import { FichaFechaHora, NOMBRES_FECHA_HORA } from "../components/FichaFechaHora";
 import { EncabezadoPagina } from "../components/EncabezadoPagina";
@@ -34,8 +33,7 @@ export function FechaHora({ lecturas }) {
                   <IconoSeccion id="clock-icon" size={24} />
                 </div>
                 <div>
-                  <h3>{dispositivo.nombre}</h3>
-                  <InsigniaDispositivo dispositivo={dispositivo} />
+                  <h3>{t("fechaHora.titulo")}</h3>
                 </div>
               </div>
 

@@ -66,6 +66,22 @@ public class RealSiteConfigWriter : ISiteConfigWriter
                 esperaBloqueoMs, cronometroTotal.ElapsedMilliseconds - esperaBloqueoMs);
         }
 
+        if (!resultado.Exito && dispositivo.Conexion == TipoConexion.Rtu)
+        {
+            // Una escritura puede fallar por un problema de comunicación
+            // pasajero (bytes basura que quedaron en el buffer serial tras
+            // una desconexión/reconexión física del equipo) en vez de un
+            // dato realmente inválido -- SiteConfigModbusIO.EscribirCamposAsync
+            // atrapa esa excepción campo por campo para poder seguir
+            // intentando con el resto, así que nunca llega a propagarse
+            // hasta EjecutarConMasterAsync (que es el que normalmente
+            // descartaría la conexión en mal estado, igual que hace
+            // ModbusPollingService). Sin este descarte explícito acá, la
+            // misma conexión potencialmente corrupta queda en caché y el
+            // problema se repite en el próximo guardado.
+            _connectionFactory.CerrarConexionRtu(dispositivo.PuertoSerial!);
+        }
+
         if (resultado.Exito && resultado.CamposAVigilar.Count > 0)
         {
             // Fire-and-forget a propósito -- no bloquea la respuesta al
@@ -143,8 +159,19 @@ public class RealSiteConfigWriter : ISiteConfigWriter
 
         try
         {
-            return await EjecutarConMasterAsync(dispositivo,
+            var exito = await EjecutarConMasterAsync(dispositivo,
                 master => SiteConfigModbusIO.DispararEnvioFtpAsync(master, dispositivo, (ushort)tipoMensaje, _logger));
+
+            // Mismo motivo que en EscribirAsync: DispararEnvioAsync atrapa
+            // su propia excepción de comunicación y devuelve false en vez
+            // de propagarla, así que EjecutarConMasterAsync nunca se entera
+            // de que la conexión puede haber quedado en mal estado.
+            if (!exito && dispositivo.Conexion == TipoConexion.Rtu)
+            {
+                _connectionFactory.CerrarConexionRtu(dispositivo.PuertoSerial!);
+            }
+
+            return exito;
         }
         catch (Exception ex)
         {
@@ -159,8 +186,16 @@ public class RealSiteConfigWriter : ISiteConfigWriter
 
         try
         {
-            return await EjecutarConMasterAsync(dispositivo,
+            var exito = await EjecutarConMasterAsync(dispositivo,
                 master => SiteConfigModbusIO.DispararEnvioSmsAsync(master, dispositivo, (ushort)tipoMensaje, _logger));
+
+            // Ver comentario igual en DispararEnvioFtpAsync.
+            if (!exito && dispositivo.Conexion == TipoConexion.Rtu)
+            {
+                _connectionFactory.CerrarConexionRtu(dispositivo.PuertoSerial!);
+            }
+
+            return exito;
         }
         catch (Exception ex)
         {

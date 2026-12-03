@@ -6,10 +6,14 @@ import { useEffect, useState } from "react";
 // alguna lectura real de algún registro configurado, y que sea reciente:
 // `lecturas` se acumula y nunca se limpia, así que sin el chequeo de
 // antigüedad una lectura vieja de antes de desconectar el equipo seguía
-// marcando "conectado" para siempre. El sondeo de fondo es cada 5s (ver
-// ModbusPollingService.PollInterval) -- 20s da margen para reintentos sin
-// parpadear en falso entre ciclos normales.
-const UMBRAL_DATO_RECIENTE_MS = 20_000;
+// marcando "conectado" para siempre. El sondeo de fondo es cada 2.5s (ver
+// ModbusPollingService.PollInterval), y el bucle de registros principales
+// falla rápido (un solo intento, no reintenta campo por campo) -- con eso,
+// 3 ciclos de margen (~7.5s) alcanzan para no parpadear en falso ante un
+// glitch de un ciclo, sin la demora de 20s+ que había antes (a pedido: se
+// sentía lento para avisar que se perdió la conexión -- conectarse ya era
+// casi inmediato, no tenía este umbral).
+const UMBRAL_DATO_RECIENTE_MS = 7_000;
 
 // Compartido entre App.jsx (panel: indicador "En línea"/"Desconectado") y
 // PantallaSitio.jsx (splash: tapa el PIN con un loader hasta tener señal
@@ -24,7 +28,7 @@ export function useEquipoConectado(dispositivos, lecturas, conectadoHub) {
   // aunque no llegue nada nuevo.
   const [, forzarTick] = useState(0);
   useEffect(() => {
-    const id = setInterval(() => forzarTick((n) => n + 1), 5000);
+    const id = setInterval(() => forzarTick((n) => n + 1), 2000);
     return () => clearInterval(id);
   }, []);
 

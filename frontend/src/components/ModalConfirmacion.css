@@ -1,0 +1,90 @@
+/* Tarjeta de confirmación "Cambios sin guardar" -- fondo igual al resto de
+   los modales de la app (--card-bg, no --mal-bg: esta tarjeta no debe
+   compartir variable con los toasts de error/campos inválidos, para poder
+   ajustar su color sin afectar esas otras cosas). El acento rojo (ícono,
+   botón de confirmar) usa su propia variable --aviso-acento, definida acá
+   nomás para este componente. */
+.tarjeta-aviso {
+  width: 100%;
+  max-width: 380px;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow);
+  --aviso-acento: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tarjeta-aviso {
+    --aviso-acento: #f87171;
+  }
+}
+
+:root[data-theme="dark"] .tarjeta-aviso {
+  --aviso-acento: #f87171;
+}
+
+.tarjeta-aviso-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.tarjeta-aviso-titulo svg {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  color: var(--aviso-acento);
+}
+
+.tarjeta-aviso-titulo h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.tarjeta-aviso-mensaje {
+  margin: 0 0 1.1rem;
+  font-size: 0.88rem;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.modal-confirmacion-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.modal-confirmacion-cancelar,
+.modal-confirmacion-confirmar {
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+}
+
+.modal-confirmacion-cancelar {
+  border: 1px solid var(--border);
+  color: var(--text-h);
+}
+
+.modal-confirmacion-cancelar:hover {
+  background: var(--code-bg);
+}
+
+.modal-confirmacion-confirmar {
+  border: 1px solid var(--aviso-acento);
+  color: var(--aviso-acento);
+}
+
+.modal-confirmacion-confirmar:hover {
+  background: var(--aviso-acento);
+  color: #fff;
+}

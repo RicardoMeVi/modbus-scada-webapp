@@ -5,6 +5,7 @@ import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
 import { useAlarmas, estadoAlarma } from "../hooks/useAlarmas";
+import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
 const CLAVES_CAMPOS = ["numero", "horaEnvio", "minutoEnvio", "tipoMensaje"];
 
@@ -43,6 +44,7 @@ export function FichaSms({ dispositivo, conectado }) {
   const [enviando, setEnviando] = useState(false);
   // Ver comentario igual en FichaSitio.jsx.
   const ultimoGuardadoRef = useRef(null);
+  useAvisarCambiosSinGuardar(editando);
 
   useEffect(() => {
     if (editando) return;
@@ -54,6 +56,15 @@ export function FichaSms({ dispositivo, conectado }) {
     setCampos(fresco);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispositivo, conectado, editando]);
+
+  // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
+  // formulario) -- "editando" es un flag único para la ficha entera (sirve
+  // para el candado de navegación), pero el resalte visual tiene que ser
+  // por campo, comparando contra lo último confirmado por el equipo.
+  const original = camposDesde(dispositivo, conectado);
+  const esModificado = (clave) => String(campos[clave] ?? "") !== String(original[clave] ?? "");
+  const claseCampo = (clave, ...otras) =>
+    [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
 
   const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
@@ -105,18 +116,45 @@ export function FichaSms({ dispositivo, conectado }) {
     actualizarCampo(campo, valor.padStart(2, "0"));
   }
 
+  // Escritura real contra el equipo, compartida entre "Guardar" y "Guardar
+  // y enviar" -- separada de guardar() de abajo porque este segundo botón
+  // la necesita sin el manejo de estado (guardando/toast) propio del botón
+  // "Guardar" solo.
+  async function guardarCampos() {
+    await actualizarSms(dispositivo.id, {
+      numero: campos.numero || null,
+      horaEnvio: campos.horaEnvio === "" ? null : Number(campos.horaEnvio),
+      minutoEnvio: campos.minutoEnvio === "" ? null : Number(campos.minutoEnvio),
+      tipoMensaje: campos.tipoMensaje === "" ? null : Number(campos.tipoMensaje),
+    });
+    ultimoGuardadoRef.current = { ...campos };
+    setEditando(false);
+  }
+
   // Real: ya tiene dirección Modbus documentada (Coil EnvioSMS,
   // CONTEXTONuevo.md sección 3.4), aunque -- igual que EnvioFTP -- esa
   // dirección concreta (25) todavía no se probó con hardware real (ver
   // comentario en SiteRegisterMap.CoilEnvioSms). El loader cubre la espera
   // real del pulso al equipo, no un tiempo inventado.
-  async function enviarSms() {
+  //
+  // "Guardar y enviar" en uno solo: si hay cambios sin guardar (número
+  // editado, horario, tipo), los guarda primero -- así el botón de enviar
+  // nunca dispara contra un número viejo, sin obligar a un clic aparte en
+  // "Guardar" para el caso común de "armo un mensaje de prueba y lo mando".
+  async function guardarYEnviar() {
     setEnviando(true);
     setEstado(null);
     try {
+      if (editando) {
+        try {
+          await guardarCampos();
+        } catch {
+          setEstado("error");
+          return;
+        }
+      }
       await enviarSmsApi(dispositivo.id, Number(campos.tipoMensaje));
       setEstado("enviado");
-      // setCampos({ numero: "", horaEnvio: "", minutoEnvio: "", tipoMensaje: "" });
     } catch {
       // Estado propio (no "error" a secas, ese es el de guardar() más
       // abajo) para poder mostrar un mensaje que diga "envío", no
@@ -131,15 +169,8 @@ export function FichaSms({ dispositivo, conectado }) {
     e.preventDefault();
     setGuardando(true);
     try {
-      await actualizarSms(dispositivo.id, {
-        numero: campos.numero || null,
-        horaEnvio: campos.horaEnvio === "" ? null : Number(campos.horaEnvio),
-        minutoEnvio: campos.minutoEnvio === "" ? null : Number(campos.minutoEnvio),
-        tipoMensaje: campos.tipoMensaje === "" ? null : Number(campos.tipoMensaje),
-      });
+      await guardarCampos();
       setEstado("ok");
-      ultimoGuardadoRef.current = { ...campos };
-      setEditando(false);
     } catch {
       setEstado("error");
     } finally {
@@ -160,7 +191,7 @@ export function FichaSms({ dispositivo, conectado }) {
               value={campos.numero}
               inputMode="numeric"
               placeholder={t("sms.numeroTelefono")}
-              className={numeroInvalido ? "campo-invalido" : undefined}
+              className={claseCampo("numero", numeroInvalido && "campo-invalido")}
               disabled={enviando || guardando}
               onChange={(e) => actualizarNumero(e.target.value)}
             />
@@ -181,6 +212,7 @@ export function FichaSms({ dispositivo, conectado }) {
                 min="0"
                 max="23"
                 value={campos.horaEnvio}
+                className={claseCampo("horaEnvio")}
                 disabled={enviando || guardando}
                 onChange={(e) => actualizarHora(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("horaEnvio", e.target.value)}
@@ -197,6 +229,7 @@ export function FichaSms({ dispositivo, conectado }) {
                 min="0"
                 max="59"
                 value={campos.minutoEnvio}
+                className={claseCampo("minutoEnvio")}
                 disabled={enviando || guardando}
                 onChange={(e) => actualizarMinuto(e.target.value)}
                 onBlur={(e) => formatearDosDigitos("minutoEnvio", e.target.value)}
@@ -210,6 +243,7 @@ export function FichaSms({ dispositivo, conectado }) {
           {t("sms.tipoMensaje")}
           <select
             value={campos.tipoMensaje}
+            className={claseCampo("tipoMensaje")}
             disabled={enviando || guardando}
             onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}
           >
@@ -227,17 +261,15 @@ export function FichaSms({ dispositivo, conectado }) {
           <button
             type="button"
             className="ficha-sitio-guardar"
-            disabled={!envioCompleto || editando || !radiosListos}
+            disabled={!envioCompleto || guardando || !radiosListos}
             title={
               !envioCompleto
                 ? t("sms.completaCampos")
-                : editando
-                  ? t("sms.cambiosSinGuardar")
-                  : !radiosListos
-                    ? t("sms.esperandoGsmGprs")
-                    : undefined
+                : !radiosListos
+                  ? t("sms.esperandoGsmGprs")
+                  : undefined
             }
-            onClick={enviarSms}
+            onClick={guardarYEnviar}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m22 2-7 20-4-9-9-4Z" />

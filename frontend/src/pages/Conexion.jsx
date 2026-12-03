@@ -31,7 +31,7 @@ export function Conexion({ conectado }) {
                 <IconoSeccion id="enchufe-icon" size={24} />
               </div>
               <div>
-                <h3>{dispositivo.nombre}</h3>
+                <h3>{t("conexion.titulo")}</h3>
               </div>
             </div>
 

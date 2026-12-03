@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useModbusHub } from "./hooks/useModbusHub";
 import { useDispositivos } from "./hooks/useDispositivos";
 import { useEquipoConectado } from "./hooks/useEquipoConectado";
 import { salirDeSesion } from "./api";
+import { CambiosSinGuardarContext } from "./context/CambiosSinGuardarContext";
+import { ModalConfirmacion } from "./components/ModalConfirmacion";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopbarLines } from "./components/layout/TopbarLines";
 import { BotonTema } from "./components/layout/BotonTema";
-import { SelectorIdioma } from "./components/layout/SelectorIdioma";
 import { IndicadorUsb } from "./components/layout/IndicadorUsb";
-import { Dashboard } from "./pages/Dashboard";
 import { DatosDelSitio } from "./pages/DatosDelSitio";
 import { Conexion } from "./pages/Conexion";
 import { Medidores } from "./pages/Medidores";
@@ -34,6 +34,7 @@ const CONTRASENA_UTD_POR_DEFECTO = "1";
 
 function App() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [seccionActiva, setSeccionActiva] = useState(SECCIONES[0].id);
   const { lecturas, conectado, avisoNoSostenido, limpiarAvisoNoSostenido } = useModbusHub();
   const { dispositivos } = useDispositivos();
@@ -65,11 +66,59 @@ function App() {
   // accesible por el estado ya elegido.
   useEffect(() => {
     if (equipoConectado && seccionActiva === "conexion") {
-      setSeccionActiva("dashboard");
+      setSeccionActiva("medidores");
     }
   }, [equipoConectado, seccionActiva]);
 
+  // Ref compartido (ver CambiosSinGuardarContext) con la Ficha que esté
+  // montada: cada una avisa ahí si tiene campos editados sin guardar. Antes
+  // de cambiar de pantalla (sidebar o "volver al sitio"), se consulta acá
+  // para preguntar en vez de perder el cambio en silencio.
+  const hayCambiosSinGuardarRef = useRef(false);
+
+  // Acción pendiente de confirmar en ModalConfirmacion -- null cuando no
+  // hay ningún diálogo abierto. Reemplaza al window.confirm nativo (se veía
+  // ajeno al resto de la app) por uno propio, lo que de paso obliga a que
+  // esto sea asincrónico (el modal espera el clic del técnico) en vez de
+  // devolver un booleano al toque como hacía window.confirm.
+  const [accionPendiente, setAccionPendiente] = useState(null);
+
+  function pedirConfirmacionOEjecutar(accion) {
+    if (!hayCambiosSinGuardarRef.current) {
+      accion();
+      return;
+    }
+    setAccionPendiente(() => accion);
+  }
+
+  function manejarSeleccionSidebar(id) {
+    pedirConfirmacionOEjecutar(() => setSeccionActiva(id));
+  }
+
+  function manejarVolverSitio(e) {
+    // Siempre a mano (nunca el Link por su cuenta): así "salirDeSesion" +
+    // la navegación quedan atrás del mismo chequeo, sin la asimetría de
+    // antes (a veces dejaba pasar el Link, a veces no).
+    e.preventDefault();
+    pedirConfirmacionOEjecutar(() => {
+      salirDeSesion();
+      navigate("/");
+    });
+  }
+
+  function confirmarSalida() {
+    hayCambiosSinGuardarRef.current = false;
+    const accion = accionPendiente;
+    setAccionPendiente(null);
+    accion?.();
+  }
+
+  function cancelarSalida() {
+    setAccionPendiente(null);
+  }
+
   return (
+    <CambiosSinGuardarContext.Provider value={hayCambiosSinGuardarRef}>
     <div className="app">
       <header className="topbar">
         <TopbarLines />
@@ -78,7 +127,7 @@ function App() {
             to="/"
             className="boton-volver-sitio"
             aria-label={t("comun.volverSitio")}
-            onClick={() => salirDeSesion()}
+            onClick={manejarVolverSitio}
           >
             {t("comun.volverSitio")}
           </Link>
@@ -92,7 +141,6 @@ function App() {
         </div>
         <div className="acciones-topbar">
           <IndicadorUsb dispositivo={dispositivos[0]} />
-          <SelectorIdioma />
           <BotonTema />
           <span className={`estado-pill ${equipoConectado ? "en-linea" : "desconectado"}`}>
             <span className="estado-dot" />
@@ -102,24 +150,23 @@ function App() {
       </header>
 
       <div className="layout">
-        <Sidebar activo={seccionActiva} onSeleccionar={setSeccionActiva} ocultarConexion={equipoConectado} />
+        <Sidebar activo={seccionActiva} onSeleccionar={manejarSeleccionSidebar} ocultarConexion={equipoConectado} />
 
         <main className="contenido">
           {/* key=seccionActiva: si una sección se rompió y quedó con el
               boundary activado, cambiar de sección arranca un boundary
               nuevo en vez de arrastrar el error a la siguiente pantalla. */}
           <ErrorBoundary key={seccionActiva}>
-            {seccionActiva === "dashboard" && (
-              <Dashboard lecturas={lecturas} conectado={equipoConectado} onNavegar={setSeccionActiva} />
-            )}
             {seccionActiva === "datos-sitio" && <DatosDelSitio conectado={equipoConectado} />}
             {seccionActiva === "conexion" && <Conexion conectado={equipoConectado} />}
-            {seccionActiva === "medidores" && <Medidores lecturas={lecturas} />}
+            {seccionActiva === "medidores" && (
+              <Medidores lecturas={lecturas} onNavegar={setSeccionActiva} />
+            )}
             {seccionActiva === "mensajes" && <Mensajes conectado={equipoConectado} />}
             {seccionActiva === "ftp" && <Ftp conectado={equipoConectado} />}
             {seccionActiva === "fecha-hora" && <FechaHora lecturas={lecturas} />}
             {seccionActiva === "alarmas" && <Alarmas conectado={equipoConectado} />}
-            {!["dashboard", "datos-sitio", "conexion", "medidores", "mensajes", "ftp", "fecha-hora", "alarmas"].includes(seccionActiva) && (
+            {!["datos-sitio", "conexion", "medidores", "mensajes", "ftp", "fecha-hora", "alarmas"].includes(seccionActiva) && (
               <SeccionPendiente id={seccion?.id} titulo={seccion ? t(seccion.labelKey) : ""} icono={seccion?.icon} />
             )}
           </ErrorBoundary>
@@ -153,7 +200,18 @@ function App() {
           onCerrar={() => setAvisoContrasenaDefault(false)}
         />
       )}
+
+      {accionPendiente && (
+        <ModalConfirmacion
+          titulo={t("comun.cambiosSinGuardarTitulo")}
+          mensaje={t("comun.confirmarSalirSinGuardar", { seccion: seccion ? t(seccion.labelKey) : "" })}
+          textoConfirmar={t("comun.salirSinGuardar")}
+          onConfirmar={confirmarSalida}
+          onCancelar={cancelarSalida}
+        />
+      )}
     </div>
+    </CambiosSinGuardarContext.Provider>
   );
 }
 

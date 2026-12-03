@@ -118,8 +118,7 @@
   flex: none;
 }
 
-.boton-tema,
-.boton-idioma {
+.boton-tema {
   flex: none;
   display: flex;
   align-items: center;
@@ -134,14 +133,7 @@
   cursor: pointer;
 }
 
-.boton-idioma {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.boton-tema:hover,
-.boton-idioma:hover {
+.boton-tema:hover {
   background: var(--accent-bg);
   color: var(--accent);
   border-color: var(--accent-border);
@@ -292,7 +284,7 @@
   align-items: center;
   gap: 0.7rem;
   width: 100%;
-  padding: 0.55rem 0.7rem;
+  padding: 0.55rem 0.7rem 0.55rem 0.95rem;
   border: none;
   border-radius: 12px;
   background: none;
@@ -302,6 +294,7 @@
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+  position: relative;
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -309,10 +302,25 @@
   background: var(--code-bg);
 }
 
+/* Ítem activo "left-accented" (patrón de Fluent UI/Carbon): fondo tenue +
+   barra de acento a la izquierda, en vez de un relleno sólido degradado --
+   a pedido, más sobrio/empresarial que el pill de color lleno que había
+   antes. */
 .sidebar button.activo {
-  background: linear-gradient(135deg, var(--accent), #4b5bee);
-  color: #fff;
-  box-shadow: 0 6px 14px -4px rgba(79, 95, 217, 0.55);
+  background: var(--accent-bg);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.sidebar button.activo::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
 }
 
 .icon-chip {
@@ -334,12 +342,8 @@
   transition: color 0.15s ease;
 }
 
-.sidebar button.activo .icon-chip {
-  background: rgba(255, 255, 255, 0.18);
-}
-
 .sidebar button.activo svg {
-  color: #fff;
+  color: var(--accent);
 }
 
 .sidebar .label {
@@ -435,8 +439,8 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--accent), #6672e0);
-  box-shadow: 0 6px 14px -4px rgba(79, 95, 217, 0.5);
+  background: linear-gradient(135deg, var(--accent), #5a8eee);
+  box-shadow: 0 6px 14px -4px rgba(47, 111, 224, 0.5);
   color: #fff;
 }
 
@@ -567,6 +571,16 @@
   box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
+/* Campo puntual con cambios sin guardar (ver CambiosSinGuardarContext y
+   "esModificado"/"claseCampo" en cada Ficha): mismo resalte que el :focus
+   de arriba, pero sostenido mientras el valor siga distinto al último
+   confirmado -- solo en ESE campo, no en todo el formulario, para que
+   quede claro cuál es el que realmente tiene algo pendiente. */
+.campo-modificado:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+
 .ficha-sitio-grid input:disabled,
 .ficha-sitio-grid select:disabled {
   opacity: 0.55;
@@ -675,13 +689,6 @@
 .boton-copiar:disabled {
   opacity: 0.35;
   cursor: default;
-}
-
-/* Insignia "IP:puerto · slave N" con botón de copiar en línea. */
-.badge-copiable {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
 }
 
 .campo-ancho {
@@ -982,8 +989,8 @@
   border: none;
   border-radius: 999px;
   padding: 0.6rem 1.4rem;
-  background: linear-gradient(135deg, var(--accent), #6672e0);
-  box-shadow: 0 8px 16px -6px rgba(79, 95, 217, 0.55);
+  background: linear-gradient(135deg, var(--accent), #5a8eee);
+  box-shadow: 0 8px 16px -6px rgba(47, 111, 224, 0.55);
   color: #fff;
   font: inherit;
   font-size: 0.85rem;
@@ -994,7 +1001,7 @@
 
 .ficha-sitio-guardar:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 10px 18px -6px rgba(79, 95, 217, 0.6);
+  box-shadow: 0 10px 18px -6px rgba(47, 111, 224, 0.6);
 }
 
 .ficha-sitio-guardar svg {
@@ -1184,7 +1191,7 @@
   border: none;
   border-radius: 999px;
   padding: 0.55rem 1.1rem;
-  background: linear-gradient(135deg, rgba(79, 95, 217, 0.90));
+  background: linear-gradient(135deg, rgba(47, 111, 224, 0.90));
   color: #fff;
   font: inherit;
   font-size: 0.82rem;
@@ -1201,7 +1208,7 @@
   position: absolute;
   inset: 0;
   width: 0;
-  background: linear-gradient(135deg, #725bc7de, #4bbf9c);
+  background: linear-gradient(135deg, #2f6fe0de, #4bbf9c);
   z-index: -1;
   transition: width 0.3s ease;
 }
