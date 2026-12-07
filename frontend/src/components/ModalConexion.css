@@ -1,0 +1,15 @@
+/* .tarjeta-modal (icono + título + cerrar) vive en ModalVerificacion.css --
+   compartida entre ambos modales. Esta hoja solo tiene el ajuste puntual de
+   FichaConexion dentro de esa tarjeta. */
+.tarjeta-modal {
+  max-width: 420px;
+}
+
+/* FichaConexion se usa solo acá adentro ahora -- su único <label> (puerto
+   serial) venía pensado para el grid de 4 columnas de la Ficha dentro del
+   Panel (ancho completo de la card). En este modal angosto esas mismas 4
+   columnas le dejaban 1/4 del ancho, cortando el select -- se lo pasa a
+   una sola columna. */
+.tarjeta-modal .ficha-sitio-grid {
+  grid-template-columns: 1fr;
+}

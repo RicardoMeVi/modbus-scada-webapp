@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<Dispositivo> Dispositivos => Set<Dispositivo>();
     public DbSet<RegistroModbus> RegistrosModbus => Set<RegistroModbus>();
     public DbSet<LecturaHistorica> LecturasHistoricas => Set<LecturaHistorica>();
+    public DbSet<NombrePozo> NombresPozo => Set<NombrePozo>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -24,5 +25,7 @@ public class AppDbContext : DbContext
             .HasMany<LecturaHistorica>()
             .WithOne(l => l.RegistroModbus)
             .HasForeignKey(l => l.RegistroModbusId);
+
+        modelBuilder.Entity<NombrePozo>().HasKey(n => n.Nsm);
     }
 }

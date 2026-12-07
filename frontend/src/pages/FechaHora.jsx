@@ -7,13 +7,13 @@ import { EncabezadoPagina } from "../components/EncabezadoPagina";
 
 // Configuración de fecha/hora, igual a la pantalla "Configuración Fecha /
 // Hora" del HMI físico (Kinco/ICH). Ver CONTEXTONuevo.md, sección 3.1.
-export function FechaHora({ lecturas }) {
+export function FechaHora({ lecturas, conectado }) {
   const { t } = useTranslation();
   const { dispositivos, cargando } = useDispositivos();
 
   return (
     <div>
-      <EncabezadoPagina titulo={t("fechaHora.titulo")} dispositivo={dispositivos[0]} />
+      <EncabezadoPagina titulo={t("fechaHora.titulo")} dispositivo={dispositivos[0]} conectado={conectado} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
       {!cargando && dispositivos.length === 0 && (

@@ -67,6 +67,16 @@ export function enviarFtp(dispositivoId, tipoMensaje) {
   return api.post(`/api/dispositivos/${dispositivoId}/ftp/enviar`, { tipoMensaje });
 }
 
+// Prueba de conectividad FTP hecha por el backend, independiente del UTD
+// (ver FtpConexionProbador.cs): prueba lo tecleado en el formulario, no lo
+// último guardado. No confirma que un envío real desde el UTD vaya a
+// funcionar -- solo descarta errores de tecleo en IP/usuario/contraseña.
+export function probarFtp(dispositivoId, { ipServidor, usuario, contrasena }) {
+  return api
+    .post(`/api/dispositivos/${dispositivoId}/ftp/probar`, { ipServidor, usuario, contrasena }, { timeout: 10000 })
+    .then((res) => res.data);
+}
+
 // Estado de alarmas (registro 15 bits 0-4 + registro 29 bit 0 del equipo
 // real, o su equivalente simulado en modo mock) — ver GetAlarmas en
 // DispositivosController.
@@ -99,6 +109,21 @@ export function expulsarUsbUtd(dispositivoId) {
 // Configuración de conexión Modbus RTU del equipo real (puerto serial).
 export function actualizarConexion(dispositivoId, datos) {
   return api.put(`/api/dispositivos/${dispositivoId}/conexion`, datos);
+}
+
+// Nombre "amigable" de un pozo (ver Models/NombrePozo.cs), indexado por NSM
+// -- no por dispositivoId -- para que viaje con el equipo físico en vez de
+// quedar atado a la notebook que lo configuró primero. Puramente local,
+// sin ninguna escritura Modbus detrás.
+export function getNombrePozo(nsm) {
+  return api
+    .get(`/api/nombrespozo/${encodeURIComponent(nsm)}`)
+    .then((res) => res.data.nombre)
+    .catch(() => null);
+}
+
+export function guardarNombrePozo(nsm, nombre) {
+  return api.put(`/api/nombrespozo/${encodeURIComponent(nsm)}`, { nombre });
 }
 
 // Puertos COM que Windows ve conectados ahora -- respaldo manual si la

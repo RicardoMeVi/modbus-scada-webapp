@@ -11,30 +11,15 @@ import { EncabezadoPagina } from "../components/EncabezadoPagina";
 // implementarse.
 const NOMBRES_MEDIDORES = ["Caudal instantáneo", "Totalizado"];
 
-export function Medidores({ lecturas, onNavegar }) {
+export function Medidores({ lecturas, conectado }) {
   const { t } = useTranslation();
   const { dispositivos, cargando } = useDispositivos();
 
   const dispositivo = dispositivos[0];
 
-  // Ver comentario igual en el viejo Dashboard.jsx (ahora retirado, esta
-  // pantalla pasó a ser la de inicio): si nunca llegó ninguna lectura
-  // real, mostramos un aviso con acceso directo a "Conexión" en vez de
-  // dejar que el técnico adivine por qué todo dice "0.00".
-  const hayLecturasReales = dispositivo?.registros.some((r) => lecturas[r.id] != null);
-
   return (
     <div>
-      <EncabezadoPagina titulo={t("medidores.titulo")} dispositivo={dispositivo} />
-
-      {dispositivo && !hayLecturasReales && (
-        <div className="banner-sin-conexion">
-          <span>{t("comun.sinConexionAviso")}</span>
-          <button type="button" className="banner-cta" onClick={() => onNavegar("conexion")}>
-            {t("comun.sinConexionBoton")}
-          </button>
-        </div>
-      )}
+      <EncabezadoPagina titulo={t("medidores.titulo")} dispositivo={dispositivo} conectado={conectado} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
       {!cargando && dispositivos.length === 0 && (
@@ -59,6 +44,7 @@ export function Medidores({ lecturas, onNavegar }) {
               </div>
 
               <div className="card-body">
+                <p className="card-subtitulo">{t("medidores.lecturasTiempoReal")}</p>
                 <div className="resumen-grid">
                   {registros.map((registro) => {
                     const lectura = lecturas[registro.id];

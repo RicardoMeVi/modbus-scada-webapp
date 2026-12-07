@@ -18,7 +18,7 @@ export function DatosDelSitio({ conectado }) {
 
   return (
     <div>
-      <EncabezadoPagina titulo={t("datosSitio.titulo")} dispositivo={dispositivos[0]} />
+      <EncabezadoPagina titulo={t("datosSitio.titulo")} dispositivo={dispositivos[0]} conectado={conectado} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
       {!cargando && dispositivos.length === 0 && (

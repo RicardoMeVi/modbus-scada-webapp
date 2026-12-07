@@ -1,4 +1,5 @@
 use std::net::{SocketAddr, TcpStream};
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,10 @@ use tauri_plugin_shell::ShellExt;
 
 const SIDECAR_URL: &str = "http://127.0.0.1:5136";
 const SIDECAR_ADDR: &str = "127.0.0.1:5136";
+// Mismo binario para todas las versiones instaladas (el nombre no depende
+// de productName) -- ver comentario grande más abajo sobre por qué se mata
+// por este nombre antes de levantar el propio.
+const SIDECAR_EXE: &str = "modbus-scada-api.exe";
 
 // Guarda el proceso hijo del backend para poder matarlo al cerrar la
 // ventana -- Tauri no lo hace solo (gotcha conocido de sidecars).
@@ -30,6 +35,46 @@ pub fn run() {
                     .level(log::LevelFilter::Info)
                     .build(),
             )?;
+
+            // El puerto 5136 está fijo (ver SIDECAR_URL) y es el mismo para
+            // cualquier versión instalada -- productName cambió ("Interrogador
+            // portátil" vs. el nombre anterior) pero eso solo afecta el acceso
+            // directo/carpeta de instalación, no el puerto. Si una versión
+            // anterior (o una ejecución previa de esta misma que no cerró
+            // bien) quedó corriendo, el check de "¿ya responde algo acá?" de
+            // abajo lo encuentra listo de entrada y la ventana terminaba
+            // sirviendo ESE backend ajeno en vez del propio -- visto en campo
+            // como un 404 crudo de WebView2 al toparse con rutas que ese
+            // backend viejo no tiene. Se mata cualquier proceso con este
+            // nombre antes de levantar el propio para no heredar ese estado.
+            if TcpStream::connect_timeout(
+                &SIDECAR_ADDR.parse().expect("dirección inválida"),
+                Duration::from_millis(300),
+            )
+            .is_ok()
+            {
+                log::warn!(
+                    "Puerto {} ya ocupado al arrancar -- matando {} existente",
+                    SIDECAR_ADDR,
+                    SIDECAR_EXE
+                );
+                let _ = Command::new("taskkill")
+                    .args(["/IM", SIDECAR_EXE, "/F"])
+                    .output();
+
+                let limite = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < limite {
+                    if TcpStream::connect_timeout(
+                        &SIDECAR_ADDR.parse().expect("dirección inválida"),
+                        Duration::from_millis(200),
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
 
             let (mut rx, child) = app
                 .shell()
@@ -71,23 +116,37 @@ pub fn run() {
             std::thread::spawn(move || {
                 let addr: SocketAddr = SIDECAR_ADDR.parse().expect("dirección inválida");
                 let deadline = Instant::now() + Duration::from_secs(30);
+                let mut listo = false;
 
                 while Instant::now() < deadline {
                     if TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+                        listo = true;
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(200));
                 }
 
-                WebviewWindowBuilder::new(
-                    &app_handle,
-                    "main",
-                    WebviewUrl::External(SIDECAR_URL.parse().expect("URL inválida")),
-                )
-                .title("ICH - Panel de sitio")
-                .inner_size(1200.0, 800.0)
-                .build()
-                .expect("no se pudo crear la ventana principal");
+                // Si el backend nunca respondió, abrir la ventana apuntando
+                // igual a esa URL solo muestra el error crudo de WebView2 en
+                // inglés (visto en campo: "No se encuentra esta página de
+                // 127.0.0.1") -- en su lugar se muestra una pantalla propia,
+                // simple y en español (ver public/error-arranque.html), que
+                // reintenta sola en cuanto el backend responde.
+                let url = if listo {
+                    WebviewUrl::External(SIDECAR_URL.parse().expect("URL inválida"))
+                } else {
+                    log::error!(
+                        "El backend nunca respondió en {} -- se muestra la pantalla de error",
+                        SIDECAR_URL
+                    );
+                    WebviewUrl::App("error-arranque.html".into())
+                };
+
+                WebviewWindowBuilder::new(&app_handle, "main", url)
+                    .title("Interrogador portátil")
+                    .inner_size(1200.0, 800.0)
+                    .build()
+                    .expect("no se pudo crear la ventana principal");
             });
 
             Ok(())

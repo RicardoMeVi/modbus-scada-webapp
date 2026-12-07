@@ -2,11 +2,11 @@ namespace ModbusScada.Api.Models;
 
 public class Dispositivo
 {
-    // Valor inicial de ContrasenaUtd para un sitio recién instalado (ver
-    // PlaceholderDeviceSeeder) -- es también el PIN por defecto del modal
-    // "Unidad de Verificación" (VerificacionController), porque son el
-    // mismo campo: cambiarlo desde "Datos del sitio" cambia con qué PIN
-    // hay que entrar la próxima vez que se abra la app
+    // Valor de fábrica documentado del PIN de la Unidad de Verificación --
+    // solo se usa para sembrar el dispositivo de ejemplo (ver
+    // PlaceholderDeviceSeeder), nunca como respaldo para validar el login
+    // (ver VerificacionController: ContrasenaUtd se borra en cada arranque
+    // y el PIN tiene que salir de una lectura real del equipo conectado).
     public const string ContrasenaUtdPorDefecto = "1";
 
     public int Id { get; set; }

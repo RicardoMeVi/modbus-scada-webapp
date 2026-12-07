@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "ModbusScadaCampo",
+  "productName": "Interrogador portátil",
   "version": "0.1.0",
   "identifier": "mx.ich.modbusscada.campo",
   "build": {
@@ -29,6 +29,11 @@
       "binaries/appsettings.json": "appsettings.json",
       "binaries/appsettings.Campo.json": "appsettings.Campo.json",
       "binaries/wwwroot": "wwwroot"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      }
     },
     "android": {
       "debugApplicationIdSuffix": ".debug"

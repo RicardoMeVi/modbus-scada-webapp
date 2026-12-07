@@ -64,8 +64,8 @@ npm run tauri:build
 Esto deja los instaladores en:
 
 ```
-frontend/src-tauri/target/release/bundle/msi/ModbusScadaCampo_<version>_x64_en-US.msi
-frontend/src-tauri/target/release/bundle/nsis/ModbusScadaCampo_<version>_x64-setup.exe
+frontend/src-tauri/target/release/bundle/msi/Interrogador portátil_<version>_x64_en-US.msi
+frontend/src-tauri/target/release/bundle/nsis/Interrogador portátil_<version>_x64-setup.exe
 ```
 
 Cualquiera de los dos instala la app (crea el acceso directo, la registra
@@ -156,10 +156,20 @@ nuevo.
   ```powershell
   Get-Process -Name 'app','modbus-scada-api','ModbusScada.Api' -ErrorAction SilentlyContinue | Stop-Process -Force
   ```
-- **La base de datos quedó con datos viejos de una prueba anterior**:
-  borrar `modbus_scada.db` (y los archivos `-shm`/`-wal` que la acompañan)
-  de la carpeta donde corriste el backend, y volver a arrancar — se re-crea
-  sola con el dispositivo de ejemplo.
+- **La base de datos quedó con datos viejos de una prueba anterior** (puerto
+  serial que ya no existe, NSM/contraseña UTD de otro equipo, etc.): para la
+  app **instalada**, `modbus_scada.db` vive junto al `.exe` instalado, en
+  `%LOCALAPPDATA%\<nombre de la app>\` (ej.
+  `C:\Users\<usuario>\AppData\Local\Interrogador portátil\`) -- **no** en
+  `%LOCALAPPDATA%\mx.ich.modbusscada.campo\` (esa carpeta solo tiene el
+  cache de WebView2 y los logs, ver más abajo; borrarla sola no resetea
+  nada de los datos). Borrar ahí `modbus_scada.db` + `-shm`/`-wal` y volver
+  a arrancar — se re-crea sola con el dispositivo de ejemplo. Para no tener
+  que buscar la carpeta a mano cada vez (y de paso matar procesos colgados
+  y limpiar el cache de WebView2), usar:
+  ```powershell
+  powershell -File scripts/limpiar-campo.ps1
+  ```
 - **Cambié código pero la app instalada sigue igual**: hay que desinstalar
   la versión vieja (o instalar la nueva encima, el instalador la reemplaza)
   y generar un `.exe`/instalador nuevo — ver arriba, no se actualiza sola.

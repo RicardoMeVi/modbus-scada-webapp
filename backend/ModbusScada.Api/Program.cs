@@ -47,6 +47,7 @@ builder.Services.AddSingleton<IModbusConnectionFactory, ModbusConnectionFactory>
 builder.Services.AddHostedService<ModbusPollingService>();
 builder.Services.AddSingleton<IModbusWriter, RealModbusWriter>();
 builder.Services.AddSingleton<ISiteConfigWriter, RealSiteConfigWriter>();
+builder.Services.AddSingleton<IFtpConexionProbador, FtpConexionProbador>();
 
 builder.Services.AddCors(options =>
 {
@@ -78,8 +79,24 @@ using (var scope = app.Services.CreateScope())
     // reemplazo de migraciones reales (no maneja renombres/tipos/drops),
     // solo cubre el caso común de sumar un campo opcional nuevo.
     AgregarColumnasFaltantes(db);
+    CrearTablasFaltantes(db);
     PlaceholderDeviceSeeder.EnsureDispositivoExiste(db);
     FechaHoraRegistros.AsegurarDirecciones(db);
+    OlvidarContrasenaUtdAlArrancar(db);
+}
+
+// La misma notebook de campo configura pozos distintos en visitas
+// distintas (ver comentario grande en VerificacionController) -- un
+// ContrasenaUtd que sobrevive al cierre de la app es el PIN de OTRO pozo
+// la siguiente vez que se abre contra un equipo distinto. Se borra acá, en
+// cada arranque, para que el PIN de acceso siempre salga de una lectura
+// real y reciente del equipo que esté conectado AHORA (ver
+// SiteConfigModbusIO.VerificarCambioDeContrasenaAsync, que la repuebla
+// solo una vez que el sondeo de fondo confirma el valor real dos ciclos
+// seguidos) en vez de un valor que quedó guardado de la vez anterior.
+void OlvidarContrasenaUtdAlArrancar(AppDbContext db)
+{
+    db.Database.ExecuteSqlRaw("UPDATE \"Dispositivos\" SET \"ContrasenaUtd\" = NULL");
 }
 
 // Ver comentario arriba: EnsureCreated no actualiza el esquema de un
@@ -121,6 +138,27 @@ void AgregarColumnasFaltantes(AppDbContext db)
             comandoAlter.ExecuteNonQuery();
         }
     }
+}
+
+// Mismo problema que AgregarColumnasFaltantes de arriba, pero para una
+// tabla nueva entera (NombresPozo) en vez de una columna: EnsureCreated no
+// la crea en un modbus_scada.db que ya existía de una instalación anterior.
+// "CREATE TABLE IF NOT EXISTS" cubre tanto el caso de un .db viejo como el
+// de uno nuevo (donde EnsureCreated ya la creó, y esto no hace nada).
+void CrearTablasFaltantes(AppDbContext db)
+{
+    var conexion = db.Database.GetDbConnection();
+    // AgregarColumnasFaltantes (arriba) ya deja esta misma conexión
+    // abierta -- Open() de nuevo sobre una conexión ya abierta tira.
+    if (conexion.State != System.Data.ConnectionState.Open)
+    {
+        conexion.Open();
+    }
+
+    using var comando = conexion.CreateCommand();
+    comando.CommandText =
+        "CREATE TABLE IF NOT EXISTS \"NombresPozo\" (\"Nsm\" TEXT NOT NULL CONSTRAINT \"PK_NombresPozo\" PRIMARY KEY, \"Nombre\" TEXT NOT NULL)";
+    comando.ExecuteNonQuery();
 }
 
 // Configure the HTTP request pipeline.

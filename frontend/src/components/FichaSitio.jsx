@@ -31,6 +31,20 @@ function camposIguales(a, b) {
   return CLAVES_CAMPOS.every((clave) => String(a[clave] ?? "") === String(b[clave] ?? ""));
 }
 
+// Nombres reales de columna en Dispositivo (y de los registros Modbus que
+// representan, ver SiteRegisterMap) -- es lo que el backend necesita para
+// saber qué reescribir en el equipo.
+const MAPEO_CAMPOS_BACKEND = {
+  nsm: "Nsm",
+  nsue: "Nsue",
+  nsut: "Nsut",
+  rfc: "Rfc",
+  unidadVerificacion: "UnidadVerificacion",
+  contrasenaUtd: "ContrasenaUtd",
+  latitud: "Latitud",
+  longitud: "Longitud",
+};
+
 // Datos de identificación del sitio, igual a la pantalla "Datos del sitio"
 // del HMI físico (Kinco/ICH): NSM, NSUE, NSUT, RFC, Unidad de verificación,
 // Contraseña UTD y coordenadas. Todos menos Contraseña UTD tienen registro
@@ -53,6 +67,9 @@ export function FichaSitio({ dispositivo, conectado }) {
   const { t } = useTranslation();
   const [campos, setCampos] = useState(() => camposDesde(dispositivo, conectado));
   const [editando, setEditando] = useState(false);
+  // Qué campos tocó de verdad el técnico -- ver comentario grande junto a
+  // esModificado sobre por qué ya no se compara contra `dispositivo`.
+  const [camposTocados, setCamposTocados] = useState(() => new Set());
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null); // "ok" | "error" | null
   const [mostrarContrasena, setMostrarContrasena] = useState(false);
@@ -93,14 +110,27 @@ export function FichaSitio({ dispositivo, conectado }) {
   const hayErrores = rfcInvalido || latitudInvalida || longitudInvalida;
 
   // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
-  // formulario) -- comparando contra lo último confirmado por el equipo.
-  const original = camposDesde(dispositivo, conectado);
-  const esModificado = (clave) => String(campos[clave] ?? "") !== String(original[clave] ?? "");
+  // formulario) -- antes esto comparaba `campos` contra `dispositivo`
+  // (camposDesde(dispositivo, conectado)), pero `dispositivo` es el prop de
+  // useDispositivos, que se refresca cada 10s SIN frenarse mientras se
+  // edita (solo `campos`, el estado local, se congela -- ver el useEffect
+  // de arriba). Cada ~75s el sondeo de fondo (ModbusPollingService) relee
+  // toda la config real del equipo y la pisa en la base -- un glitch de
+  // bus, o un cambio real hecho en otro lado, podía hacer que un campo que
+  // el técnico nunca tocó apareciera como "modificado" frente a esa base
+  // que se sigue moviendo. Mientras más tiempo pasaba editando sin guardar,
+  // más chance de que esto pasara -- y al guardar, el backend hacía el
+  // mismo diff y reescribía (con el valor viejo) ese campo de más, sumando
+  // un punto de falla al guardado todo-o-nada. Por eso ahora se lleva un
+  // registro explícito de qué tocó el técnico, no un diff contra algo que
+  // no para de cambiar solo.
+  const esModificado = (clave) => camposTocados.has(clave);
   const claseCampo = (clave, ...otras) =>
     [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
+    setCamposTocados((prev) => (prev.has(campo) ? prev : new Set(prev).add(campo)));
     setEstado(null);
     setCampos((prev) => ({ ...prev, [campo]: valor }));
   }
@@ -151,6 +181,10 @@ export function FichaSitio({ dispositivo, conectado }) {
         contrasenaUtd: campos.contrasenaUtd || null,
         latitud: campos.latitud || null,
         longitud: campos.longitud || null,
+        // Le dice al backend exactamente qué reescribir en el equipo -- ver
+        // comentario grande junto a esModificado sobre por qué ya no se
+        // adivina comparando contra la base.
+        camposModificados: [...camposTocados].map((clave) => MAPEO_CAMPOS_BACKEND[clave]).filter(Boolean),
       });
       setEstado("ok");
       // El backend ya escribió y releyó para confirmar (todo o nada) --
@@ -159,6 +193,7 @@ export function FichaSitio({ dispositivo, conectado }) {
       // refresco de useDispositivos lo alcance (ver comentario del ref).
       ultimoGuardadoRef.current = { ...campos };
       setEditando(false);
+      setCamposTocados(new Set());
     } catch {
       setEstado("error");
     } finally {

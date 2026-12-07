@@ -21,7 +21,12 @@ export function FichaConexion({ dispositivo, conectado }) {
     const guardado = dispositivo.puertoSerial ?? "";
     return NOMBRE_PUERTO_VALIDO.test(guardado) ? guardado : "";
   });
-  const [puertosDisponibles, setPuertosDisponibles] = useState([]);
+  // null = todavía no llegó la primera respuesta de getPuertosDisponibles --
+  // distinto de "ya se consultó y no hay ninguno". Sin esta distinción, el
+  // mensaje "sin puertos" de abajo se mostraba un instante apenas se
+  // montaba el modal (mientras puertosDisponibles seguía en su valor
+  // inicial) y desaparecía solo en cuanto la respuesta real llegaba.
+  const [puertosDisponibles, setPuertosDisponibles] = useState(null);
   const [detectando, setDetectando] = useState(false);
   const [mensajeDeteccion, setMensajeDeteccion] = useState(null); // "encontrado" | "noEncontrado" | null
   const [guardando, setGuardando] = useState(false);
@@ -41,6 +46,11 @@ export function FichaConexion({ dispositivo, conectado }) {
         if (notificar) setMensajeLista("ok");
       })
       .catch(() => {
+        // Si ya había una lista cargada (ej. falló un refresco manual), se
+        // la deja -- no tiene sentido "vaciarla" por una falla puntual. Si
+        // es la primera carga, sí hace falta salir de null (si no, el select
+        // se queda sin ningún feedback para siempre).
+        setPuertosDisponibles((prev) => prev ?? []);
         if (notificar) setMensajeLista("error");
       })
       .finally(() => setRefrescando(false));
@@ -54,9 +64,9 @@ export function FichaConexion({ dispositivo, conectado }) {
   // apagado, cable suelto) -- se lo deja en la lista igual para no hacerlo
   // "desaparecer" del select y que el guardado previo siga siendo visible.
   const opcionesPuerto =
-    puertoSerial && !puertosDisponibles.includes(puertoSerial)
-      ? [puertoSerial, ...puertosDisponibles]
-      : puertosDisponibles;
+    puertoSerial && !(puertosDisponibles ?? []).includes(puertoSerial)
+      ? [puertoSerial, ...(puertosDisponibles ?? [])]
+      : puertosDisponibles ?? [];
 
   async function detectar() {
     setDetectando(true);
@@ -169,7 +179,7 @@ export function FichaConexion({ dispositivo, conectado }) {
               </svg>
             </button>
           </div>
-          {puertosDisponibles.length === 0 && (
+          {puertosDisponibles !== null && puertosDisponibles.length === 0 && (
             <span className="conexion-mensaje mal">{t("conexion.sinPuertos")}</span>
           )}
         </label>

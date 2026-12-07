@@ -16,19 +16,22 @@ public class DispositivosController : ControllerBase
     private readonly ISiteConfigWriter _siteConfigWriter;
     private readonly IPuertoSerialDetector _puertoDetector;
     private readonly IModbusConnectionFactory _connectionFactory;
+    private readonly IFtpConexionProbador _ftpProbador;
 
     public DispositivosController(
         AppDbContext db,
         IModbusWriter modbusWriter,
         ISiteConfigWriter siteConfigWriter,
         IPuertoSerialDetector puertoDetector,
-        IModbusConnectionFactory connectionFactory)
+        IModbusConnectionFactory connectionFactory,
+        IFtpConexionProbador ftpProbador)
     {
         _db = db;
         _modbusWriter = modbusWriter;
         _siteConfigWriter = siteConfigWriter;
         _puertoDetector = puertoDetector;
         _connectionFactory = connectionFactory;
+        _ftpProbador = ftpProbador;
     }
 
     [HttpGet]
@@ -68,17 +71,16 @@ public class DispositivosController : ControllerBase
             return NotFound();
         }
 
-        // Solo se reescriben en el equipo los campos que realmente
-        // cambiaron -- ver comentario en ISiteConfigWriter.EscribirAsync.
-        var camposModificados = new HashSet<string>();
-        if (dispositivo.Nsm != request.Nsm) camposModificados.Add(nameof(Dispositivo.Nsm));
-        if (dispositivo.Nsue != request.Nsue) camposModificados.Add(nameof(Dispositivo.Nsue));
-        if (dispositivo.Nsut != request.Nsut) camposModificados.Add(nameof(Dispositivo.Nsut));
-        if (dispositivo.Rfc != request.Rfc) camposModificados.Add(nameof(Dispositivo.Rfc));
-        if (dispositivo.UnidadVerificacion != request.UnidadVerificacion) camposModificados.Add(nameof(Dispositivo.UnidadVerificacion));
-        if (dispositivo.ContrasenaUtd != request.ContrasenaUtd) camposModificados.Add(nameof(Dispositivo.ContrasenaUtd));
-        if (dispositivo.Latitud != request.Latitud) camposModificados.Add(nameof(Dispositivo.Latitud));
-        if (dispositivo.Longitud != request.Longitud) camposModificados.Add(nameof(Dispositivo.Longitud));
+        // Qué reescribir en el equipo lo decide el frontend (qué tocó el
+        // técnico de verdad), no un diff contra `dispositivo` -- esa
+        // entidad la sigue pisando ModbusPollingService en segundo plano
+        // (relee la config real del equipo cada ~75s), así que diffear
+        // contra ella podía marcar como "modificado" un campo que el
+        // técnico nunca tocó (glitch de bus, o un cambio real hecho en otro
+        // lado) y reescribirlo de más -- sumando un punto de falla al
+        // guardado todo-o-nada cuanto más tiempo pasaba el formulario
+        // abierto sin guardar.
+        var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
 
         dispositivo.Nsm = request.Nsm;
         dispositivo.Nsue = request.Nsue;
@@ -111,10 +113,9 @@ public class DispositivosController : ControllerBase
             return NotFound();
         }
 
-        var camposModificados = new HashSet<string>();
-        if (dispositivo.SmsNumero != request.Numero) camposModificados.Add(nameof(Dispositivo.SmsNumero));
-        if (dispositivo.SmsHoraEnvio != request.HoraEnvio) camposModificados.Add(nameof(Dispositivo.SmsHoraEnvio));
-        if (dispositivo.SmsMinutoEnvio != request.MinutoEnvio) camposModificados.Add(nameof(Dispositivo.SmsMinutoEnvio));
+        // Ver comentario grande en ActualizarDatosSitio sobre por qué esto
+        // ya no es un diff contra `dispositivo`.
+        var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
 
         dispositivo.SmsNumero = request.Numero;
         dispositivo.SmsHoraEnvio = request.HoraEnvio;
@@ -166,13 +167,9 @@ public class DispositivosController : ControllerBase
             return NotFound();
         }
 
-        var camposModificados = new HashSet<string>();
-        if (dispositivo.FtpIpServidor != request.IpServidor) camposModificados.Add(nameof(Dispositivo.FtpIpServidor));
-        if (dispositivo.FtpUsuario != request.Usuario) camposModificados.Add(nameof(Dispositivo.FtpUsuario));
-        if (dispositivo.FtpContrasena != request.Contrasena) camposModificados.Add(nameof(Dispositivo.FtpContrasena));
-        if (dispositivo.FtpCarpeta != request.Carpeta) camposModificados.Add(nameof(Dispositivo.FtpCarpeta));
-        if (dispositivo.FtpHoraEnvio != request.HoraEnvio) camposModificados.Add(nameof(Dispositivo.FtpHoraEnvio));
-        if (dispositivo.FtpMinutoEnvio != request.MinutoEnvio) camposModificados.Add(nameof(Dispositivo.FtpMinutoEnvio));
+        // Ver comentario grande en ActualizarDatosSitio sobre por qué esto
+        // ya no es un diff contra `dispositivo`.
+        var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
 
         dispositivo.FtpIpServidor = request.IpServidor;
         dispositivo.FtpUsuario = request.Usuario;
@@ -212,6 +209,29 @@ public class DispositivosController : ControllerBase
         }
 
         return NoContent();
+    }
+
+    // Prueba de conectividad FTP hecha por este backend, independiente del
+    // UTD (ver comentario en FtpConexionProbador.cs sobre por qué existe y
+    // qué NO confirma). Prueba lo que esté tecleado en el formulario, no lo
+    // último guardado -- justo para detectar un error de tecleo antes de
+    // guardar. No persiste nada.
+    [HttpPost("{id:int}/ftp/probar")]
+    public async Task<ActionResult<ProbarFtpResponse>> ProbarFtp(int id, [FromBody] ProbarFtpRequest request, CancellationToken ct)
+    {
+        var existe = await _db.Dispositivos.AnyAsync(d => d.Id == id);
+        if (!existe)
+        {
+            return NotFound();
+        }
+
+        var resultado = await _ftpProbador.ProbarAsync(
+            request.IpServidor ?? string.Empty,
+            request.Usuario ?? string.Empty,
+            request.Contrasena ?? string.Empty,
+            ct);
+
+        return new ProbarFtpResponse(resultado.Ok, resultado.Mensaje);
     }
 
     // Actualiza los datos de conexión Modbus (IP, puerto, slave id, TCP/RTU,
@@ -569,6 +589,9 @@ public record EscribirValorRequest(double Valor);
 public record CampoFechaHora(int RegistroId, double Valor);
 public record GuardarFechaHoraRequest(List<CampoFechaHora> Campos);
 
+// CamposModificados: nombres de columna de Dispositivo (nameof(Dispositivo.X),
+// ver SiteRegisterMap) que el técnico tocó de verdad en el formulario -- ver
+// comentario grande en DispositivosController.ActualizarDatosSitio.
 public record DatosSitioRequest(
     string? Nsm,
     string? Nsue,
@@ -577,13 +600,15 @@ public record DatosSitioRequest(
     string? UnidadVerificacion,
     string? ContrasenaUtd,
     string? Latitud,
-    string? Longitud);
+    string? Longitud,
+    List<string>? CamposModificados);
 
 public record SmsRequest(
     string? Numero,
     int? HoraEnvio,
     int? MinutoEnvio,
-    int? TipoMensaje);
+    int? TipoMensaje,
+    List<string>? CamposModificados);
 
 public record FtpRequest(
     string? IpServidor,
@@ -592,11 +617,16 @@ public record FtpRequest(
     string? Carpeta,
     string? HoraEnvio,
     string? MinutoEnvio,
-    int? TipoMensaje);
+    int? TipoMensaje,
+    List<string>? CamposModificados);
 
 // Body de POST .../ftp/enviar y .../sms/enviar -- 1 (UV) o 3 (Prueba),
 // igual que TipoMensaje de arriba.
 public record EnviarMensajeRequest(int TipoMensaje);
+
+public record ProbarFtpRequest(string? IpServidor, string? Usuario, string? Contrasena);
+
+public record ProbarFtpResponse(bool Ok, string Mensaje);
 
 public record AlarmasResponse(
     bool? Alimentacion,

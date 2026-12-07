@@ -37,18 +37,22 @@
     "confirmarSalirSinGuardar": "Tienes modificaciones pendientes en {{seccion}}. Si sales ahora, se perderán los datos ingresados.",
     "cambiosSinGuardarTitulo": "Cambios sin guardar",
     "salirSinGuardar": "Salir sin guardar",
-    "cancelar": "Cancelar",
-    "sinConexionAviso": "No se están recibiendo datos del equipo todavía.",
-    "sinConexionBoton": "Configurar conexión"
+    "cancelar": "Cancelar"
   },
   "sidebar": {
     "datosSitio": "Datos del sitio",
-    "conexion": "Conexión",
     "mensajeSms": "Mensaje (SMS)",
     "ftp": "FTP",
     "fechaHora": "Fecha / Hora",
     "alarmas": "Alarmas",
     "medidores": "Medidores"
+  },
+  "aprovechamiento": {
+    "placeholder": "Nombre del aprovechamiento",
+    "editar": "Editar nombre",
+    "opcional": "Opcional",
+    "sinNombre": "UTD ICH PSI",
+    "sinNsm": "Hace falta un NSM confirmado del equipo para poder asignarle un nombre."
   },
   "datosSitio": {
     "titulo": "Datos del sitio",
@@ -57,7 +61,7 @@
     "nsue": "NSUE",
     "unidadVerificacion": "Unidad de verificación",
     "nsut": "NSUT",
-    "contrasenaUtd": "Contraseña UTD",
+    "contrasenaUtd": "Contraseña UV",
     "latitud": "Latitud",
     "longitud": "Longitud",
     "toastOk": "Datos del sitio guardados correctamente.",
@@ -99,7 +103,7 @@
     "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisa la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
-    "ihm": "IHM"
+    "ihm": "Pantalla de la UTD"
   },
   "ftp": {
     "titulo": "FTP",
@@ -111,14 +115,19 @@
     "tipoMensaje": "Tipo de mensaje",
     "enviarBoton": "Enviar mensaje",
     "enviando": "Enviando",
+    "probarConexion": "Probar conexión",
+    "probando": "Probando...",
+    "probarConexionAyuda": "Esta prueba necesita que esta computadora tenga internet (no la red del equipo).",
+    "probarConexionSinInternet": "Esta computadora no tiene internet ahora mismo.",
+    "pruebaErrorGenerico": "No se pudo completar la prueba. Revisa que esta máquina tenga internet.",
     "completaCampos": "Completa la IP, usuario, contraseña y carpeta para poder guardar.",
     "toastOk": "Configuración de FTP guardada correctamente.",
-    "toastEnviado": "Mensaje enviado correctamente.",
+    "toastEnviado": "Orden de envío confirmada por el equipo. Verifica en unos minutos que el archivo haya llegado al servidor.",
     "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisa la conexión.",
     "toastErrorEnvio": "No se pudo enviar: el equipo no confirmó el envío. Revisa la conexión.",
     "gsm": "GSM",
     "gprs": "GPRS",
-    "ihm": "IHM"
+    "ihm": "Pantalla de la UTD"
   },
   "fechaHora": {
     "titulo": "Fecha / Hora",
@@ -142,10 +151,11 @@
     "comunicacionTxCaudal": "Comunicación Tx Caudal",
     "gsmConectado": "GSM conectado",
     "gprsConectado": "GPRS conectado",
-    "ihm": "IHM"
+    "ihm": "Pantalla de la UTD"
   },
   "medidores": {
-    "titulo": "Medidores"
+    "titulo": "Medidores",
+    "lecturasTiempoReal": "Lecturas en tiempo real"
   },
   "registros": {
     "caudalInstantaneo": "Caudal instantáneo",
@@ -164,10 +174,11 @@
     "expulsadoError": "No se pudo expulsar la memoria de forma segura. Espera unos segundos y prueba de nuevo."
   },
   "modal": {
-    "titulo": "Contraseña Unidad de Verificación",
+    "titulo": "Contraseña UV",
     "placeholder": "Ingresa el PIN",
     "pinIncorrecto": "PIN incorrecto",
     "sinConexion": "No se pudo conectar con el backend. ¿Está corriendo?",
+    "sinConexionEquipo": "Sin conexión con el equipo. No se puede ingresar.",
     "validar": "Validar"
   },
   "errorBoundary": {
@@ -185,7 +196,8 @@
     "sinDispositivos": "No hay dispositivos configurados todavía.",
     "noSeCargoSitio": "No se pudo cargar el sitio.",
     "buscandoSenal": "Buscando señal del equipo…",
-    "sinConexion": "Sin conexión con el equipo"
+    "sinConexion": "Sin conexión con el equipo",
+    "configurarConexion": "Configurar conexión"
   },
   "reporte": {
     "hojaConfiguracion": "Configuración",

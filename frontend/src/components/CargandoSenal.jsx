@@ -1,13 +1,12 @@
 import { useTranslation } from "react-i18next";
 import "./CargandoSenal.css";
 
-// Loader "onda expansiva" (fiel al isotipo ICH) que se muestra en
-// PantallaSitio mientras todavía no hay señal real del equipo (ver
-// useEquipoConectado). Sin esto, un técnico podía tipear el PIN correcto
-// justo en los primeros segundos después de abrir la app -- antes de que el
-// sondeo de fondo confirmara la Contraseña UTD vigente -- y el backend lo
-// rechazaba contra un valor todavía no actualizado, mostrando "incorrecto"
-// para una contraseña que en realidad sí era la correcta.
+// Loader "onda expansiva" (fiel al isotipo ICH) que se muestra un instante
+// fijo y corto al abrir PantallaSitio -- a pedido, solo de presentación
+// (antes tapaba la pantalla hasta tener señal real del equipo o agotar un
+// timeout; eso se sacó porque "Ingresar" no necesita esperar nada: el PIN
+// se valida contra la base, no contra una lectura Modbus en vivo. Ver
+// SplashTiempoMs en PantallaSitio.jsx).
 export function CargandoSenal() {
   const { t } = useTranslation();
 

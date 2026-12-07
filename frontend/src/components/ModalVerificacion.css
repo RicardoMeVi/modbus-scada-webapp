@@ -9,31 +9,43 @@
   z-index: 50;
 }
 
-.modal-verificacion {
+/* Tarjeta sencilla compartida por los modales de la app (ver también
+   ModalConfirmacion.css/.tarjeta-aviso) -- icono + título + cerrar chico,
+   sin header a color sólido ni el botón "✕" rojo grande que tenía antes,
+   para que todos los modales compartan una sola identidad visual. */
+.tarjeta-modal {
   width: 100%;
   max-width: 320px;
+  padding: 1.1rem 1.25rem;
   /* --card-bg (no --bg): en oscuro --bg es casi igual al overlay de atrás
      y el modal se perdía contra el fondo en vez de "flotar" sobre él. */
   background: var(--card-bg);
   border-radius: 16px;
-  overflow: hidden;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
 }
 
-.modal-header {
+.tarjeta-modal-titulo {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.85rem 1rem;
-  background: var(--accent);
-  color: #fff;
-  font-size: 0.9rem;
-  font-weight: 600;
+  margin-bottom: 0.9rem;
 }
 
-.modal-close {
+.tarjeta-modal-titulo svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.tarjeta-modal-titulo h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.tarjeta-modal-cerrar {
   flex: none;
   width: 26px;
   height: 26px;
@@ -42,15 +54,19 @@
   justify-content: center;
   border-radius: 8px;
   border: none;
-  background: #e8483b;
-  color: #fff;
+  background: transparent;
+  color: var(--text);
   cursor: pointer;
   font-size: 0.85rem;
   line-height: 1;
 }
 
+.tarjeta-modal-cerrar:hover {
+  background: var(--code-bg);
+  color: var(--text-h);
+}
+
 .modal-body {
-  padding: 1.25rem 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -96,12 +112,14 @@
   margin: -0.5rem 0 0;
 }
 
+/* Mismo patrón "tinte + borde + texto de acento" que .ficha-sitio-guardar --
+   a pedido, en vez del relleno sólido que tenía antes. */
 .modal-validar {
-  border: none;
+  border: 1px solid var(--accent-border);
   border-radius: 0.375rem;
   padding: 0.65rem;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-bg);
+  color: var(--accent);
   font: inherit;
   font-size: 0.95rem;
   font-weight: 600;
@@ -109,7 +127,7 @@
 }
 
 .modal-validar:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--accent-border);
 }
 
 .modal-validar:disabled {

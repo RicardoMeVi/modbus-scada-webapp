@@ -22,6 +22,17 @@ function camposIguales(a, b) {
   return CLAVES_CAMPOS.every((clave) => String(a[clave] ?? "") === String(b[clave] ?? ""));
 }
 
+// Nombres reales de columna en Dispositivo (y de los registros Modbus que
+// representan, ver SiteRegisterMap) -- es lo que el backend necesita para
+// saber qué reescribir en el equipo. "tipoMensaje" queda afuera a
+// propósito: el backend lo escribe directo al disparar el envío (ver
+// EnviarSms), no como parte de esta config de sitio reconfirmada.
+const MAPEO_CAMPOS_BACKEND = {
+  numero: "SmsNumero",
+  horaEnvio: "SmsHoraEnvio",
+  minutoEnvio: "SmsMinutoEnvio",
+};
+
 // Configuración de SMS, igual a la pantalla "SMS" del HMI físico
 // (Kinco/ICH): número de teléfono, hora/minuto de envío automático y tipo
 // de mensaje (1 = Mensaje de UV, 3 = Mensaje de prueba). Todos menos tipo
@@ -39,6 +50,9 @@ export function FichaSms({ dispositivo, conectado }) {
   const alarmas = useAlarmas(dispositivo.id, conectado);
   const [campos, setCampos] = useState(() => camposDesde(dispositivo, conectado));
   const [editando, setEditando] = useState(false);
+  // Qué campos tocó de verdad el técnico -- ver comentario grande junto a
+  // esModificado sobre por qué ya no se compara contra `dispositivo`.
+  const [camposTocados, setCamposTocados] = useState(() => new Set());
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
   const [enviando, setEnviando] = useState(false);
@@ -60,9 +74,19 @@ export function FichaSms({ dispositivo, conectado }) {
   // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
   // formulario) -- "editando" es un flag único para la ficha entera (sirve
   // para el candado de navegación), pero el resalte visual tiene que ser
-  // por campo, comparando contra lo último confirmado por el equipo.
-  const original = camposDesde(dispositivo, conectado);
-  const esModificado = (clave) => String(campos[clave] ?? "") !== String(original[clave] ?? "");
+  // por campo. Antes esto comparaba `campos` contra `dispositivo`
+  // (camposDesde(dispositivo, conectado)), pero `dispositivo` es el prop de
+  // useDispositivos, que se refresca cada 10s SIN frenarse mientras se
+  // edita (solo `campos`, el estado local, se congela -- ver el useEffect
+  // de arriba). Cada ~75s el sondeo de fondo (ModbusPollingService) relee
+  // toda la config real del equipo y la pisa en la base -- un glitch de
+  // bus, o un cambio real hecho en otro lado, podía hacer que un campo que
+  // el técnico nunca tocó apareciera como "modificado" frente a esa base
+  // que se sigue moviendo, y al guardar el backend reescribía (con el valor
+  // viejo) ese campo de más, sumando un punto de falla al guardado
+  // todo-o-nada. Por eso ahora se lleva un registro explícito de qué tocó
+  // el técnico, no un diff contra algo que no para de cambiar solo.
+  const esModificado = (clave) => camposTocados.has(clave);
   const claseCampo = (clave, ...otras) =>
     [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
 
@@ -89,6 +113,7 @@ export function FichaSms({ dispositivo, conectado }) {
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
+    setCamposTocados((prev) => (prev.has(campo) ? prev : new Set(prev).add(campo)));
     setEstado(null);
     setCampos((prev) => ({ ...prev, [campo]: valor }));
   }
@@ -126,9 +151,14 @@ export function FichaSms({ dispositivo, conectado }) {
       horaEnvio: campos.horaEnvio === "" ? null : Number(campos.horaEnvio),
       minutoEnvio: campos.minutoEnvio === "" ? null : Number(campos.minutoEnvio),
       tipoMensaje: campos.tipoMensaje === "" ? null : Number(campos.tipoMensaje),
+      // Le dice al backend exactamente qué reescribir en el equipo -- ver
+      // comentario grande junto a esModificado sobre por qué ya no se
+      // adivina comparando contra la base.
+      camposModificados: [...camposTocados].map((clave) => MAPEO_CAMPOS_BACKEND[clave]).filter(Boolean),
     });
     ultimoGuardadoRef.current = { ...campos };
     setEditando(false);
+    setCamposTocados(new Set());
   }
 
   // Real: ya tiene dirección Modbus documentada (Coil EnvioSMS,

@@ -23,17 +23,24 @@ public class VerificacionController : ControllerBase
 
     // El PIN de este modal es el mismo campo "Contraseña UTD" de "Datos del
     // sitio" (ContrasenaUtd, dirección Modbus 250 -- ver SiteRegisterMap.cs)
-    // -- no un valor de configuración aparte. Si el técnico lo cambia desde
-    // ahí (se escribe al equipo real y se persiste local), la próxima vez
-    // que se abra la app hay que entrar con el valor nuevo. Un sitio recién
-    // instalado arranca en Dispositivo.ContrasenaUtdPorDefecto (ver
-    // PlaceholderDeviceSeeder).
+    // -- no un valor de configuración aparte. Se borra a propósito en cada
+    // arranque del backend (ver Program.cs, OlvidarContrasenaUtdAlArrancar):
+    // la misma notebook de campo configura pozos distintos en visitas
+    // distintas, así que un ContrasenaUtd que sobreviviera al cierre de la
+    // app sería el PIN de OTRO pozo la próxima vez que se conecte a un
+    // equipo distinto. Por eso NO hay fallback a un valor por defecto acá
+    // -- sin una lectura real y reciente del equipo (ver
+    // SiteConfigModbusIO.VerificarCambioDeContrasenaAsync), ContrasenaUtd
+    // es null y ningún PIN valida, ni siquiera el "1" de fábrica. El
+    // frontend ya exige conexión real con el equipo antes de dejar
+    // intentar (ver PantallaSitio.jsx) -- acá se corta el otro lado: un PIN
+    // correcto por sí solo no alcanza sin una confirmación del equipo
+    // conectado AHORA.
     [HttpPost("validar")]
     public async Task<IActionResult> Validar([FromBody] ValidarPinRequest request)
     {
         var dispositivo = await _db.Dispositivos.FirstOrDefaultAsync();
-        var pinValido = dispositivo?.ContrasenaUtd ?? Dispositivo.ContrasenaUtdPorDefecto;
-        if (request.Pin != pinValido)
+        if (dispositivo?.ContrasenaUtd is null || request.Pin != dispositivo.ContrasenaUtd)
         {
             return Unauthorized();
         }

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { getDispositivo, getDispositivos } from "../api";
+import { getDispositivo, getDispositivos, getNombrePozo } from "../api";
 import { useModbusHub } from "../hooks/useModbusHub";
 import { useEquipoConectado } from "../hooks/useEquipoConectado";
 import { ModalVerificacion } from "../components/ModalVerificacion";
+import { ModalConexion } from "../components/ModalConexion";
 import { CargandoSenal } from "../components/CargandoSenal";
 import { BotonTema } from "../components/layout/BotonTema";
+import { IconoSeccion } from "../components/icons/IconoSeccion";
 import logo from "../assets/Logo.png";
 import "./PantallaSitio.css";
 
@@ -18,34 +20,21 @@ import "./PantallaSitio.css";
 // :dispositivoId en la URL (ruta "/") muestra el primer dispositivo
 // configurado; con :dispositivoId (ruta "/sitio/:id") apunta a uno puntual.
 //
-// Mientras no hay señal real del equipo (recién abierta la app, o
-// reconectando), se tapa toda la pantalla con CargandoSenal en vez del PIN:
-// el backend valida el PIN contra el último valor de Contraseña UTD
-// persistido en la base, y si el técnico lo cambió hace poco directo en el
-// panel físico de la UTD, ese valor tarda hasta ~10s en confirmarse (ver
-// SiteConfigModbusIO.VerificarCambioDeContrasenaAsync, doble confirmación a
-// propósito). Sin esta espera, un PIN recién cambiado y objetivamente
-// correcto podía rebotar como "incorrecto" contra el valor todavía viejo.
+// El loader (CargandoSenal) ya NO espera señal real del equipo ni agota un
+// timeout largo -- se deja solo de presentación (le gusta visualmente)
+// durante un lapso fijo y corto -- SplashTiempoMs -- sin ninguna función de
+// espera real detrás. Quien sí espera señal real es el botón "Ingresar" de
+// abajo (deshabilitado sin equipoConectado) y el backend al validar el PIN
+// (ContrasenaUtd se borra en cada arranque y solo se repuebla con una
+// lectura real del equipo -- ver VerificacionController) -- no tiene
+// sentido bloquear el splash (que ni siquiera pide el PIN todavía) por lo
+// mismo que ya bloquea el paso siguiente.
 //
-// Pero taparla para siempre si nunca llega señal deja al técnico sin
-// forma de entrar -- ni siquiera para ir a "Conexión" a diagnosticar el
-// puerto (esa pantalla vive adentro del Panel, detrás del PIN). Después
-// de esperar TimeoutSinSenalMs sin señal, se muestra la pantalla normal
-// igual (con "Ingresar" disponible -- el PIN se valida contra la base,
-// no depende de que el equipo esté conectado en ese instante) con un
-// aviso de que no hay conexión, en vez de replicar un candado sin
-// llave de repuesto. El equipo físico real (Interrogador portátil) hace
-// algo parecido: ante una falla de comunicación muestra un mensaje
-// explícito en pantalla en vez de bloquear todo en silencio (confirmado
-// por Mariam Hernández, que lo operó).
-//
-// Bajado de 15s a 11s a pedido (se sentía lento) -- punto medio a
-// propósito: se mantiene por encima del peor caso de ~10s de la doble
-// confirmación de Contraseña UTD de arriba (margen más chico que antes,
-// pero sigue ahí) para no reintroducir el bug que ese mecanismo ya había
-// resuelto (PIN nuevo y correcto rebotando como "incorrecto" si el loader
-// se destapa antes de que la confirmación termine).
-const TimeoutSinSenalMs = 11_000;
+// Mientras no hay señal real del equipo, Caudal/Totalizado se quedan en
+// "0.00" y aparece el aviso de "sin conexión" de abajo, en vez de bloquear
+// el acceso -- mismo criterio que el resto de la app (nunca tapar todo en
+// silencio, ver comentario de Mariam Hernández que operó el equipo real).
+const SplashTiempoMs = 3_200;
 
 const NOMBRES_HERO = ["Caudal instantáneo", "Totalizado"];
 
@@ -54,24 +43,20 @@ export function PantallaSitio() {
   const { dispositivoId } = useParams();
   const navigate = useNavigate();
   const [dispositivo, setDispositivo] = useState(null);
+  const [nombrePozo, setNombrePozo] = useState(null);
   const [error, setError] = useState(null);
   const [modalAbierto, setModalAbierto] = useState(false);
-  const [dejarPasarSinSenal, setDejarPasarSinSenal] = useState(false);
+  const [modalConexionAbierto, setModalConexionAbierto] = useState(false);
+  const [mostrarSplash, setMostrarSplash] = useState(true);
   const { lecturas, conectado } = useModbusHub();
   const equipoConectado = useEquipoConectado(dispositivo ? [dispositivo] : [], lecturas, conectado);
 
-  // Ver comentario grande de arriba (TimeoutSinSenalMs) -- el timer se
-  // reinicia cada vez que se pierde la señal, así que si se conecta,
-  // se corta, y no vuelve, hay otra ventana completa de espera antes de
-  // destaparla de nuevo.
+  // Splash fijo y corto, sin relación con equipoConectado -- ver
+  // SplashTiempoMs arriba.
   useEffect(() => {
-    if (equipoConectado) {
-      setDejarPasarSinSenal(false);
-      return;
-    }
-    const id = setTimeout(() => setDejarPasarSinSenal(true), TimeoutSinSenalMs);
+    const id = setTimeout(() => setMostrarSplash(false), SplashTiempoMs);
     return () => clearTimeout(id);
-  }, [equipoConectado]);
+  }, []);
 
   useEffect(() => {
     if (dispositivoId) {
@@ -92,9 +77,48 @@ export function PantallaSitio() {
       .catch(() => setError(t("pantallaSitio.noSeCargoSitio")));
   }, [dispositivoId, t]);
 
+  // Nombre "amigable" del pozo (ver Models/NombrePozo.cs en el backend):
+  // se busca por NSM, no por dispositivo.nombre (que es local a ESTA
+  // notebook, ver comentario grande arriba) -- así, el título que ve el
+  // técnico es el del pozo físico al que está conectado ahora mismo, no el
+  // de la última vez que esta notebook se usó en otro lado. dispositivo.nsm
+  // es una columna cacheada en la base (igual que NSM/RFC/etc. en Datos del
+  // sitio) -- sigue teniendo el último valor confirmado aunque el equipo
+  // esté desconectado AHORA. Sin gatear por equipoConectado, un técnico que
+  // desconecta la notebook de un pozo y la conecta a uno físicamente
+  // distinto seguía viendo el nombre del pozo anterior hasta que el nuevo
+  // equipo confirmara su propio NSM -- mismo riesgo que ya se evitó en
+  // Datos del sitio (ver camposDesde en FichaSitio.jsx). Si no hay NSM
+  // confirmado AHORA MISMO o nadie le puso nombre a este pozo, se cae a
+  // dispositivo.nombre como respaldo.
+  useEffect(() => {
+    if (!dispositivo?.nsm || !equipoConectado) {
+      setNombrePozo(null);
+      return;
+    }
+    getNombrePozo(dispositivo.nsm).then(setNombrePozo);
+  }, [dispositivo?.nsm, equipoConectado]);
+
   const registrosHero = dispositivo?.registros.filter((r) => NOMBRES_HERO.includes(r.nombre)) ?? [];
 
-  if (!error && !equipoConectado && !dejarPasarSinSenal) {
+  // Botón a "Conexión" (modal propio, ver ModalConexion.jsx), junto a BotonTema.
+  const botonConfigurarConexion = (
+    <button
+      type="button"
+      className="boton-configurar-conexion"
+      onClick={() => setModalConexionAbierto(true)}
+      title={t("pantallaSitio.configurarConexion")}
+      aria-label={t("pantallaSitio.configurarConexion")}
+    >
+      <IconoSeccion id="enchufe-icon" size={16} />
+    </button>
+  );
+
+  const modalConexion = modalConexionAbierto && (
+    <ModalConexion onClose={() => setModalConexionAbierto(false)} conectado={equipoConectado} />
+  );
+
+  if (mostrarSplash) {
     return (
       <div className="pantalla-sitio">
         <CargandoSenal />
@@ -106,10 +130,16 @@ export function PantallaSitio() {
     <div className="pantalla-sitio">
       <div className="pantalla-sitio-verificacion">
         <div className="acciones-topbar">
+          {botonConfigurarConexion}
           <BotonTema />
         </div>
         <span className="etiqueta-verificacion">{t("pantallaSitio.unidadVerificacion")}</span>
-        <button className="boton-skew" onClick={() => setModalAbierto(true)}>
+        <button
+          className="boton-skew"
+          onClick={() => setModalAbierto(true)}
+          disabled={!equipoConectado}
+          title={!equipoConectado ? t("pantallaSitio.sinConexion") : undefined}
+        >
           <span>{t("pantallaSitio.ingresar")}</span>
         </button>
       </div>
@@ -118,7 +148,7 @@ export function PantallaSitio() {
         <img src={logo} alt="ICH" className="brand-mark" />
         <div className="pantalla-sitio-marca">
           <span className="brand-nombre">ICH</span>
-          <h1>{dispositivo?.nombre ?? t("pantallaSitio.cargando")}</h1>
+          <h1>{nombrePozo ?? dispositivo?.nombre ?? t("pantallaSitio.cargando")}</h1>
         </div>
       </div>
 
@@ -146,8 +176,10 @@ export function PantallaSitio() {
         <ModalVerificacion
           onClose={() => setModalAbierto(false)}
           onSuccess={() => navigate("/panel")}
+          conectado={equipoConectado}
         />
       )}
+      {modalConexion}
     </div>
   );
 }

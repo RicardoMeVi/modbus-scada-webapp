@@ -12,7 +12,6 @@ import { TopbarLines } from "./components/layout/TopbarLines";
 import { BotonTema } from "./components/layout/BotonTema";
 import { IndicadorUsb } from "./components/layout/IndicadorUsb";
 import { DatosDelSitio } from "./pages/DatosDelSitio";
-import { Conexion } from "./pages/Conexion";
 import { Medidores } from "./pages/Medidores";
 import { Mensajes } from "./pages/Mensajes";
 import { Ftp } from "./pages/Ftp";
@@ -59,16 +58,6 @@ function App() {
   // indicador que ve el técnico. useEquipoConectado exige además una
   // lectura real reciente (ver ese hook para el detalle y el umbral).
   const equipoConectado = useEquipoConectado(dispositivos, lecturas, conectado);
-
-  // Si el equipo se conecta mientras el técnico está parado en "Conexión"
-  // (ej. reconectó el cable), sacarlo de ahí -- el ítem del sidebar ya
-  // desaparece (ver Sidebar), pero sin esto la página seguía montada y
-  // accesible por el estado ya elegido.
-  useEffect(() => {
-    if (equipoConectado && seccionActiva === "conexion") {
-      setSeccionActiva("medidores");
-    }
-  }, [equipoConectado, seccionActiva]);
 
   // Ref compartido (ver CambiosSinGuardarContext) con la Ficha que esté
   // montada: cada una avisa ahí si tiene campos editados sin guardar. Antes
@@ -150,7 +139,7 @@ function App() {
       </header>
 
       <div className="layout">
-        <Sidebar activo={seccionActiva} onSeleccionar={manejarSeleccionSidebar} ocultarConexion={equipoConectado} />
+        <Sidebar activo={seccionActiva} onSeleccionar={manejarSeleccionSidebar} />
 
         <main className="contenido">
           {/* key=seccionActiva: si una sección se rompió y quedó con el
@@ -158,15 +147,12 @@ function App() {
               nuevo en vez de arrastrar el error a la siguiente pantalla. */}
           <ErrorBoundary key={seccionActiva}>
             {seccionActiva === "datos-sitio" && <DatosDelSitio conectado={equipoConectado} />}
-            {seccionActiva === "conexion" && <Conexion conectado={equipoConectado} />}
-            {seccionActiva === "medidores" && (
-              <Medidores lecturas={lecturas} onNavegar={setSeccionActiva} />
-            )}
+            {seccionActiva === "medidores" && <Medidores lecturas={lecturas} conectado={equipoConectado} />}
             {seccionActiva === "mensajes" && <Mensajes conectado={equipoConectado} />}
             {seccionActiva === "ftp" && <Ftp conectado={equipoConectado} />}
-            {seccionActiva === "fecha-hora" && <FechaHora lecturas={lecturas} />}
+            {seccionActiva === "fecha-hora" && <FechaHora lecturas={lecturas} conectado={equipoConectado} />}
             {seccionActiva === "alarmas" && <Alarmas conectado={equipoConectado} />}
-            {!["datos-sitio", "conexion", "medidores", "mensajes", "ftp", "fecha-hora", "alarmas"].includes(seccionActiva) && (
+            {!["datos-sitio", "medidores", "mensajes", "ftp", "fecha-hora", "alarmas"].includes(seccionActiva) && (
               <SeccionPendiente id={seccion?.id} titulo={seccion ? t(seccion.labelKey) : ""} icono={seccion?.icon} />
             )}
           </ErrorBoundary>

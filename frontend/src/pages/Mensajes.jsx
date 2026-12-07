@@ -13,7 +13,7 @@ export function Mensajes({ conectado }) {
 
   return (
     <div>
-      <EncabezadoPagina titulo={t("sms.titulo")} dispositivo={dispositivos[0]} />
+      <EncabezadoPagina titulo={t("sms.titulo")} dispositivo={dispositivos[0]} conectado={conectado} />
 
       {cargando && <p className="pendiente">{t("comun.cargando")}</p>}
       {!cargando && dispositivos.length === 0 && (
