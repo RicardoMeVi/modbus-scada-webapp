@@ -1,0 +1,103 @@
+CONTEXTO - Investigación bug "Año" en Fecha/Hora UTD (2026-12-08)
+
+RESUMEN DEL HALLAZGO DE HOY
+---------------------------
+Se consiguió y revisó el macro real de la UTD (fecha_hora.c, exportado
+desde DTools del proyecto "Kinco UTD v0512 Interrogador.dpj", ventana
+"Fecha Hora ICH"). Esto reemplaza toda especulación anterior por evidencia
+directa del código que corre en el panel.
+
+Lo que el macro hace (registro Escoger = holding register 715):
+
+  Escoger==1 (modo lectura/refresco):
+    LW10000 (seg real)  -> LW706 (pantalla/Modbus)
+    LW10001 (min real)  -> LW704
+    LW10002 (hora real) -> LW702
+    LW10003 (dia real)  -> LW699
+    LW10004 (mes real)  -> LW700
+    LW10005 (año real)  -> LW701
+
+  Escoger==0 (modo edición, lo contrario, pantalla -> reloj real)
+
+Es perfectamente simétrico para los 6 campos -- no hay ninguna rama ni
+offset especial para Año. Esto descarta cualquier bug de lógica o de
+dirección en el propio macro.
+
+Confirmado también por los bindings reales de DTools (no por el manual
+impreso, sino por el XML embebido en los .macro exportados):
+  - Coil "Modificar" = 0X:11 (coincide con CoilModificarFechaHora=11 que
+    ya usa la app) -- QUEDA DESCARTADA la hipótesis de que debía ser el
+    Coil 10, que trajo la sesión de campo anterior.
+  - Registro de modo edición = 4X:716 (coincide con
+    RegistroModoEdicionFechaHora=716 que ya usa la app).
+
+Window Attribute > Timer List de esa misma ventana (visto en DTools) muestra:
+  TM0: cada 100ms  -> ejecuta copia.c
+  TM1: cada 1000ms -> ejecuta fecha_hora.c (timer libre, "All time", nunca
+                       se detiene, no sincronizado con nada que haga la app)
+
+PRUEBA DE CAMPO QUE DESTRABÓ TODO
+----------------------------------
+La misma pantalla "Fecha Hora ICH" tiene, en paralelo, un campo de AÑO
+bindeado DIRECTO a LW10005 (el reloj real), aparte del campo bindeado a
+LW701 (el que usa la app/Modbus). Se probó escribir un año de prueba
+DIRECTO en el campo bindeado a 10005 (sin pasar por la app, sin tocar
+Escoger) -- y el valor SÍ SE SOSTUVO, no se revirtió.
+
+Esto prueba que el reloj real de la UTD SÍ acepta escrituras de Año por
+hardware/firmware. El Año NO es de solo lectura. El problema está en que
+el relevo Escoger==0 (701->10005) casi nunca alcanza a ejecutarse a
+tiempo -- no en el hardware.
+
+HIPÓTESIS Y FIX APLICADO HOY
+------------------------------
+La app espera un tiempo fijo (EsperaComitEscoger, en
+RealModbusWriter.cs) con Escoger=0 antes de devolverlo a 1 -- para darle
+tiempo a fecha_hora.c de correr con Escoger=0 y empujar 699-706 hacia el
+reloj real. Ese valor estaba en 1000ms, EXACTAMENTE igual al período del
+timer de la UTD (1000ms) confirmado hoy. Con los dos períodos iguales y
+sin sincronización entre ellos, hay riesgo real de alineación de fases:
+si el timer de la UTD dispara justo antes de que la app ponga Escoger=0,
+el siguiente tick no llega hasta casi 1000ms después -- justo cuando la
+espera de la app ya se estaba por cumplir. En el peor caso, NUNCA se
+garantiza un ciclo completo con Escoger=0.
+
+Por qué esto explicaría que SOLO Año falle y no Día/Mes/Hora/Min/Seg:
+sospecha (no confirmada aún) de que estos últimos tienen binding directo
+a registros de sistema del reloj real de la UTD, por lo que no dependen
+de este relevo para persistir -- coincide con el misterio nunca resuelto
+de que Minutos/Segundos no siguen el mismo patrón de direcciones -1 que
+el resto del mapa (ver CONTEXTONuevo.md sección 3.1). Año, al ser un
+registro libre sin ese binding nativo, dependería por completo de que
+el macro alcance a correr con Escoger=0 dentro de la ventana de espera.
+
+FIX: se subió EsperaComitEscoger de 1000ms a 2000ms (el doble del
+período confirmado del timer), para garantizar al menos un ciclo
+completo de fecha_hora.c con Escoger=0 sin importar la fase. Cambio de
+una sola línea en RealModbusWriter.cs, no toca nada de la configuración
+de la UTD.
+
+QUÉ FALTA PROBAR EN CAMPO
+---------------------------
+1. Guardar un Año distinto desde la pantalla de la app (flujo normal
+   Modificar -> editar -> Guardar) y confirmar si ahora SÍ se sostiene en
+   el reloj real de la UTD (releer después de unos segundos, comparando
+   contra la pantalla física si es posible).
+2. Si todavía falla, el siguiente paso sería medir/confirmar el período
+   real del timer con más precisión (por si no es exactamente 1000ms) o
+   considerar que el relevo no se trata de una sola ventana de tiempo
+   sino de otra condición no identificada aún.
+3. Recordatorio: estrictamente no se debe modificar nada de la
+   configuración/firmware de la UTD -- todo el trabajo debe ser desde el
+   código de la app (backend/frontend).
+
+ESTADO GENERAL (fixes previos ya en main, rama fix/lectura-escritura-config-sitio)
+------------------------------------------------------------------------------------
+- PIN (ContrasenaUtd): dirección 249 (no 250).
+- Medidores (Caudal/Totalizado): dirección 8/10, UInt32 DCBA (no Float32).
+- Instalador se genera por GitHub Actions (.github/workflows/instalador-campo.yml),
+  artifact "instalador-campo" -- ya no hace falta compilar local (Kaspersky
+  bloquea el build de Tauri en la laptop de campo).
+- Se eliminó el respaldo automático de Fecha/Hora en segundo plano; el
+  único camino que escribe Fecha/Hora al UTD es el flujo manual
+  Modificar -> Guardar.

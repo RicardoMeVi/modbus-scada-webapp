@@ -16,15 +16,28 @@ public class RealModbusWriter : IModbusWriter
 
     // Cuánto esperar, con "Escoger" (registro 715) ya en 0, antes de
     // devolverlo a 1 -- tiempo de sobra para que la macro fecha_hora.c de
-    // la UTD corra al menos un par de ciclos y empuje 699-706 hacia el
-    // reloj real (LW10000-10005). No se conoce el período exacto de esa
-    // macro (no es nuestro código), así que este valor es un margen de
-    // seguridad, no una medición -- ver GuardarFechaHoraAsync.
-    private static readonly TimeSpan EsperaComitEscoger = TimeSpan.FromMilliseconds(1000);
+    // la UTD corra al menos un ciclo completo y empuje 699-706 hacia el
+    // reloj real (LW10000-10005). El Timer List del proyecto Kinco de la
+    // UTD (visto en DTools, ventana "Fecha Hora ICH") confirma que
+    // fecha_hora.c corre en un timer libre de 1000ms ("All time", nunca se
+    // detiene, no está sincronizado con nuestra escritura). Con una espera
+    // también de 1000ms había riesgo real de alineación de fases: si el
+    // timer de la UTD dispara justo antes de que pongamos Escoger=0, el
+    // siguiente tick no llega hasta casi 1000ms después, justo cuando nuestra
+    // espera ya se estaba por cumplir -- sin garantía de agarrar ni un ciclo
+    // completo. Se sube a 2000ms (el doble del período conocido) para
+    // garantizar al menos un ciclo sin importar la fase. Sospecha de que esto
+    // explica por qué Año nunca se sostenía en el reloj real mientras
+    // Día/Mes/Hora/Minutos/Segundos sí: estos últimos probablemente tienen
+    // binding directo a registros de sistema del reloj (ver el misterio del
+    // offset de Minutos/Segundos en CONTEXTONuevo.md 3.1), por lo que no
+    // dependen de que este relevo alcance a correr -- Año sí depende de él
+    // por completo.
+    private static readonly TimeSpan EsperaComitEscoger = TimeSpan.FromMilliseconds(2000);
 
     // Margen para el chequeo de "Segundos" en GuardarFechaHoraAsync: cuánto
     // puede haber avanzado el reloj real entre que escribimos y releemos
-    // (EsperaComitEscoger + EsperaConfirmacion ya suman ~2.5s) sin que se
+    // (EsperaComitEscoger + EsperaConfirmacion ya suman ~3.5s) sin que se
     // considere que "no se sostuvo". Con margen de sobra para el tiempo de
     // las escrituras/relecturas Modbus en sí.
     private const int ToleranciaSegundos = 8;
