@@ -82,6 +82,7 @@ using (var scope = app.Services.CreateScope())
     CrearTablasFaltantes(db);
     PlaceholderDeviceSeeder.EnsureDispositivoExiste(db);
     FechaHoraRegistros.AsegurarDirecciones(db);
+    MedidoresRegistros.AsegurarDirecciones(db);
     OlvidarContrasenaUtdAlArrancar(db);
 }
 

@@ -29,34 +29,32 @@ public static class PlaceholderDeviceSeeder
             Puerto = 502,
             SlaveId = 1,
             // PIN inicial del modal "Unidad de Verificación" -- el técnico
-            // lo cambia desde "Datos del sitio" (Modbus, dirección 250) una
+            // lo cambia desde "Datos del sitio" (Modbus, dirección 249) una
             // vez instalado, y desde ahí en más hay que entrar con lo que
             // haya quedado configurado.
             ContrasenaUtd = Dispositivo.ContrasenaUtdPorDefecto,
             Registros = new List<RegistroModbus>
             {
-                // Caudal instantáneo/Totalizado: direcciones 9/11 según la
-                // especificación (sección "Medidores"), no 1/3 como en el
-                // simulador original. HoldingRegister es una suposición sin
-                // captura de modscan que la respalde (a diferencia de Fecha/
-                // hora, Datos del sitio, SMS y FTP, ya confirmados así) --
-                // ojo que las notas iniciales del proyecto apuntaban a Input
-                // Register para esto, justo lo contrario. A confirmar con
-                // hardware real.
+                // Caudal instantáneo/Totalizado: ver MedidoresRegistros
+                // (direcciones LW8/LW10 = 8/10, entero de 32 bits con la
+                // palabra baja primero). MedidoresRegistros.AsegurarDirecciones
+                // también corrige bases ya instaladas con el mapeo viejo.
                 new()
                 {
-                    Nombre = "Caudal instantáneo",
+                    Nombre = MedidoresRegistros.Caudal,
                     Tabla = TipoTablaModbus.HoldingRegister,
-                    Direccion = 9,
-                    TipoDato = TipoDatoModbus.Float32,
+                    Direccion = MedidoresRegistros.DireccionCaudal,
+                    TipoDato = MedidoresRegistros.TipoDato,
+                    OrdenBytes = MedidoresRegistros.OrdenBytes,
                     Unidad = "m3/h"
                 },
                 new()
                 {
-                    Nombre = "Totalizado",
+                    Nombre = MedidoresRegistros.Totalizado,
                     Tabla = TipoTablaModbus.HoldingRegister,
-                    Direccion = 11,
-                    TipoDato = TipoDatoModbus.Float32,
+                    Direccion = MedidoresRegistros.DireccionTotalizado,
+                    TipoDato = MedidoresRegistros.TipoDato,
+                    OrdenBytes = MedidoresRegistros.OrdenBytes,
                     Unidad = "m3"
                 },
                 // Fecha/Hora (Día/Mes/Año/Hora/Minutos/Segundos) se agrega

@@ -22,7 +22,7 @@ public class VerificacionController : ControllerBase
     }
 
     // El PIN de este modal es el mismo campo "Contraseña UTD" de "Datos del
-    // sitio" (ContrasenaUtd, dirección Modbus 250 -- ver SiteRegisterMap.cs)
+    // sitio" (ContrasenaUtd, dirección Modbus 249 -- ver SiteRegisterMap.cs)
     // -- no un valor de configuración aparte. Se borra a propósito en cada
     // arranque del backend (ver Program.cs, OlvidarContrasenaUtdAlArrancar):
     // la misma notebook de campo configura pozos distintos en visitas

@@ -17,7 +17,7 @@ import { getNombrePozo, guardarNombrePozo } from "../api";
 // conecta a uno físicamente distinto seguía viendo (y podía sobrescribir)
 // el nombre del pozo anterior hasta que el equipo nuevo confirmara su
 // propio NSM (ver PantallaSitio.jsx, mismo bug reportado ahí primero).
-export function NombrePozoEditable({ dispositivo, titulo, conectado }) {
+export function NombrePozoEditable({ dispositivo, conectado }) {
   const { t } = useTranslation();
   const [nombre, setNombre] = useState(null);
   const [editando, setEditando] = useState(false);
@@ -103,7 +103,11 @@ export function NombrePozoEditable({ dispositivo, titulo, conectado }) {
       }}
       title={t("aprovechamiento.editar")}
     >
-      <h2>{nombre ?? titulo}</h2>
+      {/* Sin nombre guardado todavía: el mismo rótulo genérico que sin
+          NSM ("UTD ICH PSI"), no el título de la sección. Ese título ya
+          se repite en el encabezado de la tarjeta de abajo, y lo acordado
+          es que aquí vaya el nombre del pozo o el genérico. */}
+      <h2>{nombre ?? t("aprovechamiento.sinNombre")}</h2>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 20h9" />
         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />

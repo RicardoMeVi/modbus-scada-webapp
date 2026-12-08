@@ -12,10 +12,13 @@ public enum TipoRegistroSitio { String, UInt16, UInt32 }
 // comentario más abajo, arriba de `Campos`). Los campos sin dirección
 // confirmada (SmsTipoMensaje, FtpTipoMensaje) quedan deliberadamente fuera
 // de este mapa -- se siguen guardando solo en la base de datos local, no
-// se inventa una dirección para ellos. ContrasenaUtd (dirección 250) no
-// venía en el manual del Interrogador -- se consiguió por otro lado y se
-// confirmó con la misma prueba de escritura+relectura que NSM (251, la
-// primera dirección probada, no coincidía con lo escrito -- 250 sí).
+// se inventa una dirección para ellos. ContrasenaUtd (dirección 249, que
+// ModScan muestra como 40250) no venía en el manual del Interrogador. Antes
+// estaba en 250, "confirmada" solo escribiendo y releyendo, y eso coincide
+// en cualquier registro libre, así que no probaba nada. Lectura cruda
+// del equipo real (COM11, esclavo 1, func. 03 desde 248): 248=0, 249=1,
+// 250=0, 251=0, con la UTD configurada con PIN 1. La app leía 250/251,
+// confirmaba "0" y rechazaba el PIN 1 correcto.
     //
 // `ValidadorAdicional`: SiteConfigModbusIO ya descarta cualquier lectura
 // con caracteres no imprimibles, pero eso no alcanza para todos los casos.
@@ -157,7 +160,7 @@ public static class SiteRegisterMap
         new CampoSitio(nameof(Dispositivo.Latitud), 94, TipoRegistroSitio.String, 11),
         new CampoSitio(nameof(Dispositivo.Longitud), 105, TipoRegistroSitio.String, 15),
         new CampoSitio(nameof(Dispositivo.UnidadVerificacion), 120, TipoRegistroSitio.UInt16),
-        new CampoSitio(nameof(Dispositivo.ContrasenaUtd), 250, TipoRegistroSitio.UInt32, LongitudRegistros: 2, ExcluirDeSondeoPasivo: true),
+        new CampoSitio(nameof(Dispositivo.ContrasenaUtd), 249, TipoRegistroSitio.UInt32, LongitudRegistros: 2, ExcluirDeSondeoPasivo: true),
         new CampoSitio(nameof(Dispositivo.SmsNumero), 121, TipoRegistroSitio.String, 10),
         new CampoSitio(nameof(Dispositivo.SmsHoraEnvio), 131, TipoRegistroSitio.UInt16),
         new CampoSitio(nameof(Dispositivo.SmsMinutoEnvio), 132, TipoRegistroSitio.UInt16),
