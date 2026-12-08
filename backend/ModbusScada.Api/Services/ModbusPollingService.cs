@@ -32,12 +32,6 @@ public class ModbusPollingService : BackgroundService
     // estuvo cerrada un instante justo en el momento exacto del cambio).
     private const int CiclosPorLecturaDeSitio = 30;
 
-    // Respaldo cada ~2.5 min (60 ciclos x 2.5s): si por lo que sea nadie
-    // guardó Fecha/Hora manualmente en un rato, esto la mantiene
-    // razonablemente al día. El guardado manual desde la pantalla
-    // (RealModbusWriter.GuardarFechaHoraAsync) sigue siendo el camino
-    // principal.
-    private const int CiclosPorSincronizarReloj = 60;
     private int _ciclo;
 
     // Último valor observado del registro de control de escritura (26) por
@@ -83,14 +77,13 @@ public class ModbusPollingService : BackgroundService
             .ToListAsync(stoppingToken);
 
         bool leerConfigSitio = _ciclo % CiclosPorLecturaDeSitio == 0;
-        bool sincronizarReloj = _ciclo % CiclosPorSincronizarReloj == 0;
         _ciclo++;
 
         foreach (var dispositivo in dispositivos)
         {
             try
             {
-                await PollDeviceAsync(db, dispositivo, leerConfigSitio, sincronizarReloj, stoppingToken);
+                await PollDeviceAsync(db, dispositivo, leerConfigSitio, stoppingToken);
             }
             catch (Exception ex)
             {
@@ -100,11 +93,11 @@ public class ModbusPollingService : BackgroundService
         }
     }
 
-    private async Task PollDeviceAsync(AppDbContext db, Dispositivo dispositivo, bool leerConfigSitio, bool sincronizarReloj, CancellationToken stoppingToken)
+    private async Task PollDeviceAsync(AppDbContext db, Dispositivo dispositivo, bool leerConfigSitio, CancellationToken stoppingToken)
     {
         if (dispositivo.Conexion == TipoConexion.Rtu)
         {
-            await PollDeviceRtuAsync(db, dispositivo, leerConfigSitio, sincronizarReloj, stoppingToken);
+            await PollDeviceRtuAsync(db, dispositivo, leerConfigSitio, stoppingToken);
             return;
         }
 
@@ -116,7 +109,7 @@ public class ModbusPollingService : BackgroundService
         // esto, una escritura que llega por HTTP mientras este ciclo está
         // a mitad de leer podría entrelazarse en el mismo socket/puerto.
         using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, stoppingToken);
-        await LeerYPublicarRegistrosAsync(db, dispositivo, master, leerConfigSitio, sincronizarReloj, stoppingToken);
+        await LeerYPublicarRegistrosAsync(db, dispositivo, master, leerConfigSitio, stoppingToken);
     }
 
     // A diferencia de TCP (conexión nueva y descartable por ciclo), el
@@ -124,7 +117,7 @@ public class ModbusPollingService : BackgroundService
     // reutiliza el mismo SerialPort entre ciclos. Si algo falla durante la
     // lectura, se cierra la conexión para que el próximo ciclo la reabra
     // desde cero en vez de insistir con un puerto en mal estado.
-    private async Task PollDeviceRtuAsync(AppDbContext db, Dispositivo dispositivo, bool leerConfigSitio, bool sincronizarReloj, CancellationToken stoppingToken)
+    private async Task PollDeviceRtuAsync(AppDbContext db, Dispositivo dispositivo, bool leerConfigSitio, CancellationToken stoppingToken)
     {
         if (!await AsegurarPuertoSerialAsync(db, dispositivo, stoppingToken))
         {
@@ -136,7 +129,7 @@ public class ModbusPollingService : BackgroundService
         try
         {
             using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, stoppingToken);
-            await LeerYPublicarRegistrosAsync(db, dispositivo, master, leerConfigSitio, sincronizarReloj, stoppingToken);
+            await LeerYPublicarRegistrosAsync(db, dispositivo, master, leerConfigSitio, stoppingToken);
         }
         catch
         {
@@ -176,20 +169,6 @@ public class ModbusPollingService : BackgroundService
         return true;
     }
 
-    // Nombre -> cómo convertir DateTime.Now a lo que espera ese registro
-    // (ver FechaHoraRegistros.Mapa para las direcciones reales, confirmadas
-    // con hardware real: Día=699, Mes=700, Año=701, Hora=702,
-    // Minutos=703, Segundos=704).
-    private static readonly Dictionary<string, Func<DateTime, ushort>> CamposReloj = new()
-    {
-        ["Día"] = ahora => (ushort)ahora.Day,
-        ["Mes"] = ahora => (ushort)ahora.Month,
-        ["Año"] = ahora => (ushort)ahora.Year,
-        ["Hora"] = ahora => (ushort)ahora.Hour,
-        ["Minutos"] = ahora => (ushort)ahora.Minute,
-        ["Segundos"] = ahora => (ushort)ahora.Second,
-    };
-
     // Rango plausible por nombre de registro -- ver comentario donde se usa
     // (LeerYPublicarRegistrosAsync). Año va hasta 2099 nomás porque un
     // registro de 16 bits corrupto puede devolver cualquier cosa hasta
@@ -204,59 +183,6 @@ public class ModbusPollingService : BackgroundService
         ["Minutos"] = (0, 59),
         ["Segundos"] = (0, 59),
     };
-
-    // Cuánto esperar, con Escoger (registro 715) ya en 0, antes de salir del
-    // modo edición -- mismo motivo que RealModbusWriter.EsperaComitEscoger:
-    // le da tiempo a la macro fecha_hora.c de la UTD de empujar lo recién
-    // escrito hacia el reloj real (LW10000-10005) antes de devolver Escoger
-    // a 1.
-    private static readonly TimeSpan EsperaComitEscoger = TimeSpan.FromMilliseconds(1000);
-
-    // Escribe la hora actual en los registros de Fecha/Hora del dispositivo
-    // -- respaldo periódico además del guardado manual desde la pantalla
-    // Fecha/Hora (ver CiclosPorSincronizarReloj). Best-effort por campo,
-    // igual que el resto de las escrituras de config: si el dispositivo no
-    // tiene alguno de estos registros, simplemente no hay nada que escribir
-    // para ese nombre. Envuelve el lote en el modo edición de Fecha/Hora
-    // (Coil 11 + registro 716) una sola vez para los 6 campos, igual que el
-    // flujo real "Modificar" -> editar -> "Guardar" (ver
-    // RealModbusWriter.GuardarFechaHoraAsync, el mismo patrón de ahí).
-    private async Task SincronizarRelojAsync(IModbusMaster master, Dispositivo dispositivo)
-    {
-        var ahora = DateTime.Now;
-        var camposAEscribir = dispositivo.Registros
-            .Where(r => CamposReloj.ContainsKey(r.Nombre) && r.Tabla == TipoTablaModbus.HoldingRegister)
-            .ToList();
-
-        if (camposAEscribir.Count == 0)
-        {
-            return;
-        }
-
-        await SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync(master, dispositivo, _logger);
-
-        foreach (var registro in camposAEscribir)
-        {
-            var obtenerValor = CamposReloj[registro.Nombre];
-            try
-            {
-                await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)registro.Direccion, obtenerValor(ahora));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "No se pudo sincronizar '{Campo}' (dirección {Direccion}) del dispositivo {Nombre}",
-                    registro.Nombre, registro.Direccion, dispositivo.Nombre);
-            }
-        }
-
-        // Ver el comentario grande en RealModbusWriter.GuardarFechaHoraAsync
-        // sobre por qué hace falta esta espera antes de soltar Escoger --
-        // sin ella, la macro de la UTD no llega a empujar el valor nuevo
-        // hacia el reloj real antes de que volvamos al modo lectura.
-        await Task.Delay(EsperaComitEscoger);
-
-        await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
-    }
 
     // Lee el registro de control de escritura (26) para detectar si alguien
     // activó el menú físico de "Unidad de Verificación" de la UTD mientras
@@ -297,31 +223,8 @@ public class ModbusPollingService : BackgroundService
     }
 
     private async Task LeerYPublicarRegistrosAsync(
-        AppDbContext db, Dispositivo dispositivo, IModbusMaster master, bool leerConfigSitio, bool sincronizarReloj, CancellationToken stoppingToken)
+        AppDbContext db, Dispositivo dispositivo, IModbusMaster master, bool leerConfigSitio, CancellationToken stoppingToken)
     {
-        // No pisar una edición de Fecha/Hora en curso desde la pantalla
-        // (Modificar -> editar -> Guardar, ver FichaFechaHora.jsx): ese
-        // flujo manual usa el mismo mecanismo de entrar/salir modo edición
-        // que este respaldo automático, y los dos a la vez podían pelearse
-        // por el mismo estado en la UTD. Se reintenta el próximo ciclo
-        // (CiclosPorSincronizarReloj, ~2.5min) -- no hace falta que sea
-        // exacto, es solo un respaldo.
-        if (sincronizarReloj && SiteConfigModbusIO.HaySesionActiva(dispositivo.Id))
-        {
-            _logger.LogDebug(
-                "Respaldo de Fecha/Hora pospuesto para {Nombre}: hay una sesión de Unidad de Verificación activa.",
-                dispositivo.Nombre);
-            sincronizarReloj = false;
-        }
-
-        if (sincronizarReloj)
-        {
-            // Antes de leer, para que la lectura de este mismo ciclo (más
-            // abajo) ya publique la hora recién sincronizada por SignalR,
-            // en vez de esperar al próximo ciclo.
-            await SincronizarRelojAsync(master, dispositivo);
-        }
-
         // Va primero a propósito (antes de leerConfigSitio/contraseña, más
         // abajo): a diferencia de esos dos, este foreach NO atrapa el error
         // de cada registro por separado, así que si el equipo está
