@@ -359,9 +359,18 @@ public static class SiteConfigModbusIO
     // (TerminarSesionEscrituraAsync) o, como respaldo, al apagar la app
     // (ver Program.cs). Confirmado con hardware real que sostener el
     // candado así alcanza para que Mes/Hora/Minutos/Segundos de Fecha/Hora
-    // se sostengan de verdad en vez de revertir solos -- Día/Año revierten
-    // igual, eso no cambia. No se probó en uso prolongado real si esto
-    // afecta algún comportamiento autónomo de la UTD mientras dura.
+    // se sostengan de verdad en vez de revertir solos. Nota 2026-12-09:
+    // esto ya NO describe a Día -- confirmado con hardware real que Día
+    // persiste igual que los demás. Año sigue siendo el único que revierte
+    // CUANDO LO ESCRIBE ESTA APP. Importante: probado con el Interrogador
+    // Kinco original (el aparato físico, no esta app) conectado directo a
+    // la UTD real, y ahí el cambio de Año SÍ se sostiene -- esto descarta
+    // que sea una falla de hardware/RTC o del macro fecha_hora.c (que de
+    // por sí ya se veía simétrico para los 6 campos). El problema está en
+    // algo que esta app manda distinto por Modbus respecto a lo que manda
+    // el Interrogador Kinco -- pendiente capturar/comparar la secuencia
+    // exacta de escrituras de ambos para encontrar la diferencia (ver
+    // CONTEXTO-ANIO-2026-12-08.txt).
     private static readonly ConcurrentDictionary<int, bool> _sesionesActivas = new();
 
     public static async Task<bool> IniciarSesionEscrituraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)

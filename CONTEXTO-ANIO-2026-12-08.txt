@@ -77,7 +77,7 @@ completo de fecha_hora.c con Escoger=0 sin importar la fase. Cambio de
 una sola línea en RealModbusWriter.cs, no toca nada de la configuración
 de la UTD.
 
-QUÉ FALTA PROBAR EN CAMPO
+QUÉ FALTA PROBAR EN CAMPO (esto ya quedó obsoleto, ver actualización 2026-12-09 abajo)
 ---------------------------
 1. Guardar un Año distinto desde la pantalla de la app (flujo normal
    Modificar -> editar -> Guardar) y confirmar si ahora SÍ se sostiene en
@@ -90,6 +90,109 @@ QUÉ FALTA PROBAR EN CAMPO
 3. Recordatorio: estrictamente no se debe modificar nada de la
    configuración/firmware de la UTD -- todo el trabajo debe ser desde el
    código de la app (backend/frontend).
+
+====================================================================
+ACTUALIZACIÓN 2026-12-09 -- EL FIX DE TIMING NO FUNCIONÓ, Y SE
+DESCARTÓ POR COMPLETO LA HIPÓTESIS DE HARDWARE/FIRMWARE
+====================================================================
+
+1. RESULTADO DE CAMPO DEL FIX DE 2026-12-08 (EsperaComitEscoger 2000ms):
+   NO FUNCIONÓ. Se probó en sitio el flujo normal (Modificar -> editar
+   Año -> Guardar) y el valor se revirtió igual que antes. Esto descarta
+   la hipótesis de alineación de fases/timing como causa (única) del bug.
+
+2. HIPÓTESIS DE PARIDAD (direcciones impares vs pares) -- DESCARTADA:
+   se probó también cambiar Día (registro 699, impar) desde la app y
+   SÍ se sostiene correctamente. Solo Año falla. Esto descarta cualquier
+   explicación basada en que el registro sea impar/par o en algún patrón
+   de direcciones.
+
+3. SE OBTUVO EL MACRO REAL DESDE EL PROYECTO CORRECTO DE LA UTD:
+   el macro fecha_hora.c revisado el 12-08 en realidad venía del proyecto
+   "Kinco UTD v0512 Interrogador.dpj" (el Interrogador, NO la UTD). Se
+   volvió a exportar directamente desde "Kinco UTD v0512.dpj" (la UTD
+   real) -- el contenido es equivalente (mismo mecanismo Escoger,
+   simétrico para los 6 campos, mismo guard AnioInt==0 -> hardcodea 2026),
+   así que esto no cambia ninguna conclusión anterior, solo la confirma
+   con la fuente correcta.
+
+4. PRUEBA DEFINITIVA CON SIMULADOR (com0com + DTools KHSimulator +
+   ModScan32), 100% software, sin tocar el equipo real:
+   Se armó un puerto serie virtual (com0com) y se corrió el simulador
+   de la UTD real (Kinco UTD v0512.dpj) conectado a ModScan32, replicando
+   EXACTAMENTE la secuencia que usa la app (Coil 11=1 -> Registro 716=0
+   [modo edición] -> escribir 701=2007 -> esperar -> Registro 716=1 ->
+   Coil 11=0). Resultado: el valor 2007 SE SOSTUVO indefinidamente en la
+   simulación, sin revertirse, aunque el reloj simulado seguía corriendo
+   en 2026. Esto prueba que el macro fecha_hora.c NO tiene ningún bug de
+   lógica -- en software, con la secuencia exacta que usa la app, Año se
+   sostiene perfectamente.
+
+   Esto en su momento (12-09, antes de la prueba de campo de hoy) se
+   interpretó como evidencia de que el problema debía ser una falla de
+   hardware/RTC física de la UTD real (ya que en simulación, sin chip de
+   reloj real detrás del registro, nunca podría reproducirse una falla
+   de hardware). Esa interpretación QUEDÓ DESCARTADA por el punto 6.
+
+5. MANUAL OFICIAL DEL FABRICANTE (documentacion/Especificaciones_
+   Interrogador.pdf) revisado a fondo: confirma el mapa completo de
+   Fecha/Hora (Día 700, Mes 701, Año 702, Hora 703, Minutos 705,
+   Segundos 707 en direcciones de manual = exactamente 699/700/701/702/
+   704/706 reales, con el patrón de huecos en 703 y 705 ya documentado
+   oficialmente, no es un misterio nuestro). Confirma también
+   textualmente el mecanismo de "registros espejo" (copia desde memoria
+   interna de la UTD hacia registros intermedios accesibles por Modbus),
+   que es justo lo que hace fecha_hora.c. El manual NO documenta ninguna
+   excepción ni problema conocido para Año -- lo trata igual que los
+   otros 5 campos. (El archivo de configuración de Inventia que se
+   había revisado en paralelo se confirmó, otra vez, que es de un
+   dispositivo completamente distinto y no tiene relación con este bug.)
+
+6. HALLAZGO CLAVE DE HOY (el que destraba todo lo anterior):
+   SE PROBÓ CONECTANDO EL INTERROGADOR PORTÁTIL KINCO ORIGINAL (el
+   aparato físico real, NO esta app) directo a la UTD real, y cambiando
+   el Año desde esa pantalla -- Y EL CAMBIO SÍ SE SOSTUVO.
+
+   Esto cambia la conclusión por completo: la UTD, su reloj real, y el
+   macro fecha_hora.c NO tienen ningún problema de hardware/firmware --
+   quedan descartados como causa. El problema tiene que estar en que
+   esta app (el backend .NET) manda algo distinto por Modbus comparado
+   con lo que manda el Interrogador Kinco original, y esa diferencia es
+   la que hace que el relevo Escoger==0 no alcance a mover Año al reloj
+   real cuando lo hace la app, pero sí cuando lo hace el Interrogador
+   Kinco.
+
+QUÉ FALTA INVESTIGAR/PROBAR (esto es lo vigente ahora)
+---------------------------------------------------------
+1. Comparar la secuencia EXACTA de escrituras Modbus que manda el
+   Interrogador Kinco original contra la que manda RealModbusWriter.cs /
+   SiteConfigModbusIO.cs para el flujo de Fecha/Hora. Posibles
+   diferencias a revisar:
+   - Orden de escritura de los 6 campos (¿el Interrogador Kinco escribe
+     Año primero, o en otro orden distinto al bloque contiguo 699-706
+     que usa la app?).
+   - Si el Interrogador Kinco escribe el campo de Año más de una vez
+     (reintento, refresco de pantalla) mientras Escoger sigue en 0.
+   - Tiempos de espera entre Coil 11 / Registro 716 / escritura de
+     campos / vuelta de Escoger -- puede que el Interrogador Kinco deje
+     Escoger=0 mucho más tiempo que los ~2s actuales de la app (por
+     ejemplo, si el usuario tarda varios segundos tecleando en la
+     pantalla física antes de dar OK, el macro tiene muchos más ciclos
+     de 1000ms para correr).
+   - Si usa un orden distinto de operaciones (p.ej. primero pone
+     Registro 716=0, deja que corra, y solo AHÍ escribe los registros,
+     en vez de escribir todo y recién al final tocar 716).
+   2. Si es posible, capturar el tráfico Modbus real (sniffer RS-485,
+      o algún log de DTools) mientras se repite la prueba exitosa con el
+      Interrogador Kinco, para tener la secuencia exacta byte a byte.
+   3. Una vez identificada la diferencia, replicarla en el código de la
+      app (GuardarFechaHoraAsync / EscribirCamposContiguosAsync en
+      RealModbusWriter.cs, y el flujo en SiteConfigModbusIO.cs) --
+      recordando que no se debe tocar nada de la UTD, todo el ajuste va
+      del lado de la app.
+   4. Recordatorio permanente: estrictamente no se debe modificar nada
+      de la configuración/firmware de la UTD -- todo el trabajo debe
+      ser desde el código de la app (backend/frontend).
 
 ESTADO GENERAL (fixes previos ya en main, rama fix/lectura-escritura-config-sitio)
 ------------------------------------------------------------------------------------
