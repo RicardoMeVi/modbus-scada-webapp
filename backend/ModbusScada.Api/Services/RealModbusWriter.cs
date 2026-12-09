@@ -244,14 +244,26 @@ public class RealModbusWriter : IModbusWriter
                 // antes de que llegaran los demás -- ver
                 // EscribirCamposContiguosAsync más abajo, que junta en un
                 // solo frame Write Multiple Registers los campos que caigan
-                // en direcciones consecutivas. Con las direcciones actuales
-                // (ver FechaHoraRegistros.Mapa: 699-704, un bloque de 6
-                // consecutivo) esto termina en una sola transacción para los
-                // 6 campos. Probado contra hardware real (2026-09-23) sin
-                // que esto solo alcance para que el cambio persista -- ver
-                // el comentario de EntrarModoEdicionFechaHoraAsync/
-                // SiteConfigModbusIO sobre el PLC revirtiendo el valor.
-                await EscribirCamposContiguosAsync(master, dispositivo, cambios);
+                // en direcciones consecutivas. Nota 2026-12-09, corrige lo
+                // que decía acá antes: con las direcciones actuales (ver
+                // FechaHoraRegistros.Mapa) NO es una sola transacción --
+                // 699-702 (Día/Mes/Año/Hora) van juntos en un
+                // WriteMultipleRegisters, pero 704 (Minutos) y 706
+                // (Segundos) quedan sueltos por el hueco en 703/705, son 3
+                // transacciones Modbus reales con su propio ida-y-vuelta por
+                // el puerto serie cada una. Ver logging [Diag FechaHora]
+                // agregado hoy para medir esto en campo. Probado contra
+                // hardware real (2026-09-23) sin que esto solo alcance para
+                // que el cambio persista -- ver el comentario de
+                // EntrarModoEdicionFechaHoraAsync/SiteConfigModbusIO sobre
+                // el PLC revirtiendo el valor.
+                _logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Entrando a GuardarFechaHoraAsync, {N} campos en {Dispositivo}",
+                    DateTime.Now, cambios.Count, dispositivo.Nombre);
+
+                await EscribirCamposContiguosAsync(master, dispositivo, cambios, _logger);
+
+                _logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} EscribirCamposContiguosAsync terminó, arrancando espera de {Ms}ms",
+                    DateTime.Now, EsperaComitEscoger.TotalMilliseconds);
 
                 // Le da tiempo a la macro fecha_hora.c de la UTD de correr
                 // al menos un ciclo con Escoger=0 (puesto en
@@ -265,11 +277,17 @@ public class RealModbusWriter : IModbusWriter
                 // antes de encontrar esta variable.
                 await Task.Delay(EsperaComitEscoger);
 
+                _logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Espera de {Ms}ms terminada, llamando SalirModoEdicionFechaHoraAsync",
+                    DateTime.Now, EsperaComitEscoger.TotalMilliseconds);
+
                 await SiteConfigModbusIO.SalirModoEdicionFechaHoraAsync(master, dispositivo, _logger);
 
                 // Misma espera/relectura que el flujo viejo por campo --
                 // ver comentario grande de EsperaConfirmacion más arriba.
                 await Task.Delay(EsperaConfirmacion);
+
+                _logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Espera de confirmación de {Ms}ms terminada, releyendo campos",
+                    DateTime.Now, EsperaConfirmacion.TotalMilliseconds);
 
                 var noSostenidos = new List<string>();
                 foreach (var (registro, valor) in cambios)
@@ -277,6 +295,10 @@ public class RealModbusWriter : IModbusWriter
                     try
                     {
                         var releido = await master.ReadHoldingRegistersAsync(dispositivo.SlaveId, (ushort)registro.Direccion, 1);
+
+                        _logger.LogInformation(
+                            "[Diag FechaHora] {Ts:HH:mm:ss.fff} Relectura '{Campo}' (dirección {Direccion}): escrito {Escrito}, ahora vale {Actual}",
+                            DateTime.Now, registro.Nombre, registro.Direccion, valor, releido[0]);
 
                         // "Segundos" tiquetea en tiempo real aun cuando el
                         // guardado SÍ se sostuvo -- entre que escribimos y
@@ -334,7 +356,7 @@ public class RealModbusWriter : IModbusWriter
     // pero por las dudas) y direcciones no contiguas se siguen escribiendo
     // sueltos.
     private static async Task EscribirCamposContiguosAsync(
-        IModbusMaster master, Dispositivo dispositivo, IReadOnlyList<(RegistroModbus Registro, double Valor)> cambios)
+        IModbusMaster master, Dispositivo dispositivo, IReadOnlyList<(RegistroModbus Registro, double Valor)> cambios, ILogger logger)
     {
         foreach (var (registro, valor) in cambios.Where(c => c.Registro.Tabla != TipoTablaModbus.HoldingRegister))
         {
@@ -359,11 +381,17 @@ public class RealModbusWriter : IModbusWriter
             if (bloque.Count == 1)
             {
                 await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)bloque[0].Registro.Direccion, (ushort)bloque[0].Valor);
+                logger.LogInformation(
+                    "[Diag FechaHora] {Ts:HH:mm:ss.fff} WriteSingleRegister dirección {Direccion} ('{Campo}') = {Valor}",
+                    DateTime.Now, bloque[0].Registro.Direccion, bloque[0].Registro.Nombre, bloque[0].Valor);
             }
             else
             {
                 var datos = bloque.Select(c => (ushort)c.Valor).ToArray();
                 await master.WriteMultipleRegistersAsync(dispositivo.SlaveId, (ushort)bloque[0].Registro.Direccion, datos);
+                logger.LogInformation(
+                    "[Diag FechaHora] {Ts:HH:mm:ss.fff} WriteMultipleRegisters dirección {Direccion}, {Campos} = [{Valores}]",
+                    DateTime.Now, bloque[0].Registro.Direccion, string.Join(",", bloque.Select(c => c.Registro.Nombre)), string.Join(",", datos));
             }
 
             i = j + 1;

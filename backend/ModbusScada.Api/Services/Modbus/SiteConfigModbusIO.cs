@@ -444,6 +444,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, true);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Coil Modificar ({Direccion})=true OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
@@ -454,6 +456,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroModoEdicionFechaHora, 0);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Registro ModoEdicion ({Direccion})=0 OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
@@ -476,6 +480,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroEscogerFechaHora, 0);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Registro Escoger ({Direccion})=0 OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.RegistroEscogerFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
@@ -493,6 +499,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, false);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Coil Modificar ({Direccion})=false OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
@@ -503,6 +511,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroModoEdicionFechaHora, 1);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Registro ModoEdicion ({Direccion})=1 OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.RegistroModoEdicionFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
@@ -521,6 +531,8 @@ public static class SiteConfigModbusIO
         try
         {
             await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroEscogerFechaHora, 1);
+            logger.LogInformation("[Diag FechaHora] {Ts:HH:mm:ss.fff} Registro Escoger ({Direccion})=1 OK en {Dispositivo}",
+                DateTime.Now, SiteRegisterMap.RegistroEscogerFechaHora, dispositivo.Nombre);
         }
         catch (Exception ex)
         {
