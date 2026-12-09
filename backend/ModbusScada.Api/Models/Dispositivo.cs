@@ -19,7 +19,7 @@ public class Dispositivo
 
     // Datos de identificación del sitio (pantalla "Datos del sitio" del HMI
     // físico). Todos tienen registro Modbus real (ver SiteRegisterMap) y
-    // se escriben al equipo al guardar -- ContrasenaUtd (dirección 249) es
+    // se escriben al equipo al guardar -- ContrasenaUtd (dirección 250) es
     // además el PIN del modal "Unidad de Verificación", ver
     // ContrasenaUtdPorDefecto arriba.
     public string? Nsm { get; set; }

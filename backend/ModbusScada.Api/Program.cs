@@ -110,6 +110,7 @@ void AgregarColumnasFaltantes(AppDbContext db)
     (string Tabla, string Columna, string TipoSql)[] columnasEsperadas =
     [
         ("Dispositivos", "ConfiguracionSitioLeidaEn", "TEXT"),
+        ("RegistrosModbus", "Decimales", "INTEGER"),
     ];
 
     var conexion = db.Database.GetDbConnection();

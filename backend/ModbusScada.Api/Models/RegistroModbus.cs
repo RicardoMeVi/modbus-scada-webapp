@@ -12,4 +12,10 @@ public class RegistroModbus
     public TipoDatoModbus TipoDato { get; set; }
     public string? Unidad { get; set; }                    // "m3/h"
     public string? OrdenBytes { get; set; }                // ABCD/DCBA/BADC/CDAB (para 32-bit)
+
+    // Decimales implícitos del valor entero que guarda el equipo: el valor
+    // leído se divide entre 10^Decimales. Es lo mismo que hace la pantalla
+    // Kinco de la UTD con el "punto decimal" de un componente numérico (ej.
+    // Decimales=1: guarda 2234 y muestra 223.4). Null o 0 = sin escala.
+    public int? Decimales { get; set; }
 }

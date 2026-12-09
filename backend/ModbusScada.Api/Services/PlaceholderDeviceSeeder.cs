@@ -29,7 +29,7 @@ public static class PlaceholderDeviceSeeder
             Puerto = 502,
             SlaveId = 1,
             // PIN inicial del modal "Unidad de Verificación" -- el técnico
-            // lo cambia desde "Datos del sitio" (Modbus, dirección 249) una
+            // lo cambia desde "Datos del sitio" (Modbus, dirección 250) una
             // vez instalado, y desde ahí en más hay que entrar con lo que
             // haya quedado configurado.
             ContrasenaUtd = Dispositivo.ContrasenaUtdPorDefecto,
@@ -46,6 +46,7 @@ public static class PlaceholderDeviceSeeder
                     Direccion = MedidoresRegistros.DireccionCaudal,
                     TipoDato = MedidoresRegistros.TipoDato,
                     OrdenBytes = MedidoresRegistros.OrdenBytes,
+                    Decimales = MedidoresRegistros.DecimalesCaudal,
                     Unidad = "m3/h"
                 },
                 new()
@@ -55,6 +56,7 @@ public static class PlaceholderDeviceSeeder
                     Direccion = MedidoresRegistros.DireccionTotalizado,
                     TipoDato = MedidoresRegistros.TipoDato,
                     OrdenBytes = MedidoresRegistros.OrdenBytes,
+                    Decimales = MedidoresRegistros.DecimalesTotalizado,
                     Unidad = "m3"
                 },
                 // Fecha/Hora (Día/Mes/Año/Hora/Minutos/Segundos) se agrega
