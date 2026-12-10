@@ -158,7 +158,7 @@ export function validarPin(pin) {
     .then(() => ({ ok: true }))
     .catch((error) => ({
       ok: false,
-      motivo: error.response ? "incorrecto" : "conexion",
+      motivo: error.response?.data?.motivo ?? (error.response ? "incorrecto" : "conexion"),
     }));
 }
 

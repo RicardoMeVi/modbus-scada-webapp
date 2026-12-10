@@ -70,6 +70,7 @@ export function ModalVerificacion({ onClose, onSuccess, conectado }) {
           {error === "incorrecto" && <p className="modal-error-msg">{t("modal.pinIncorrecto")}</p>}
           {error === "conexion" && <p className="modal-error-msg">{t("modal.sinConexion")}</p>}
           {error === "equipo" && <p className="modal-error-msg">{t("modal.sinConexionEquipo")}</p>}
+          {error === "sin_confirmar" && <p className="modal-error-msg">{t("modal.sinConfirmar")}</p>}
 
           <button type="submit" className="modal-validar" disabled={verificando || !valor}>
             {t("modal.validar")}

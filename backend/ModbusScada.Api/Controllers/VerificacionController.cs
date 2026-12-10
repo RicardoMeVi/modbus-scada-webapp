@@ -40,9 +40,24 @@ public class VerificacionController : ControllerBase
     public async Task<IActionResult> Validar([FromBody] ValidarPinRequest request)
     {
         var dispositivo = await _db.Dispositivos.FirstOrDefaultAsync();
-        if (dispositivo?.ContrasenaUtd is null || request.Pin != dispositivo.ContrasenaUtd)
+
+        // Distingue "todavía no sincronizamos el PIN real del equipo tras
+        // un arranque/reconexión" (ContrasenaUtd null, ver comentario
+        // grande arriba) de "el PIN que tecleó no es el que tiene el
+        // equipo" -- antes los dos devolvían 401 sin más, y el frontend
+        // mostraba "PIN incorrecto" en ambos casos, aunque el usuario
+        // hubiera tecleado el PIN correcto: solo hacía falta esperar a que
+        // VerificarCambioDeContrasenaAsync confirme el valor (~10s, dos
+        // ciclos de sondeo). Ver ModalVerificacion.jsx para el mensaje
+        // distinto que usa cada motivo.
+        if (dispositivo?.ContrasenaUtd is null)
         {
-            return Unauthorized();
+            return Unauthorized(new { motivo = "sin_confirmar" });
+        }
+
+        if (request.Pin != dispositivo.ContrasenaUtd)
+        {
+            return Unauthorized(new { motivo = "incorrecto" });
         }
 
         // Toma el candado de escritura (registro 26) y lo deja sostenido

@@ -179,6 +179,7 @@
     "pinIncorrecto": "PIN incorrecto",
     "sinConexion": "No se pudo conectar con el backend. ¿Está corriendo?",
     "sinConexionEquipo": "Sin conexión con el equipo. No se puede ingresar.",
+    "sinConfirmar": "Aún sincronizando el PIN con el equipo. Espera unos segundos y vuelve a intentar.",
     "validar": "Validar"
   },
   "errorBoundary": {
