@@ -25,12 +25,20 @@ namespace ModbusScada.Api.Services;
 //
 // En ConvertirValor (ModbusPollingService), "DCBA" significa registros[1] =
 // palabra alta y registros[0] = palabra baja, que es justo este orden.
+//
+// Decimales (2026-12-09): el Caudal en la app salía 10 veces mayor que en la
+// pantalla de la UTD (UTD 22.22 -> app 222.2, dato de campo del usuario), así
+// que la app divide entre 10 (ver RegistroModbus.Decimales). Pendiente
+// confirmar con una lectura cruda de 8-9 con flujo distinto de cero. El
+// Totalizado no lleva decimales: 745 en el registro = 745 m3 en la UTD.
 public static class MedidoresRegistros
 {
     public const string Caudal = "Caudal instantáneo";
     public const string Totalizado = "Totalizado";
     public const int DireccionCaudal = 8;
     public const int DireccionTotalizado = 10;
+    public const int DecimalesCaudal = 1;
+    public const int DecimalesTotalizado = 0;
     public const TipoDatoModbus TipoDato = TipoDatoModbus.UInt32;
     public const string OrdenBytes = "DCBA";
 
@@ -38,26 +46,28 @@ public static class MedidoresRegistros
     // Solo toca los dos registros de medidores, y solo si difieren.
     public static void AsegurarDirecciones(AppDbContext db)
     {
-        (string Nombre, int Direccion)[] mapa =
+        (string Nombre, int Direccion, int Decimales)[] mapa =
         {
-            (Caudal, DireccionCaudal),
-            (Totalizado, DireccionTotalizado),
+            (Caudal, DireccionCaudal, DecimalesCaudal),
+            (Totalizado, DireccionTotalizado, DecimalesTotalizado),
         };
 
         foreach (var dispositivo in db.Dispositivos.Include(d => d.Registros))
         {
             bool huboCambios = false;
 
-            foreach (var (nombre, direccion) in mapa)
+            foreach (var (nombre, direccion, decimales) in mapa)
             {
                 var registro = dispositivo.Registros.FirstOrDefault(r => r.Nombre == nombre);
                 if (registro is null) continue;
 
-                if (registro.Direccion != direccion || registro.TipoDato != TipoDato || registro.OrdenBytes != OrdenBytes)
+                if (registro.Direccion != direccion || registro.TipoDato != TipoDato
+                    || registro.OrdenBytes != OrdenBytes || (registro.Decimales ?? 0) != decimales)
                 {
                     registro.Direccion = direccion;
                     registro.TipoDato = TipoDato;
                     registro.OrdenBytes = OrdenBytes;
+                    registro.Decimales = decimales;
                     huboCambios = true;
                 }
             }

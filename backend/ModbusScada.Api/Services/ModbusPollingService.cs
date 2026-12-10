@@ -337,7 +337,11 @@ public class ModbusPollingService : BackgroundService
             _ => throw new NotSupportedException($"Tabla Modbus no soportada: {registro.Tabla}")
         };
 
-        return ConvertirValor(crudos, registro.TipoDato, registro.OrdenBytes);
+        var valor = ConvertirValor(crudos, registro.TipoDato, registro.OrdenBytes);
+
+        // Ver RegistroModbus.Decimales: el equipo guarda un entero y la
+        // pantalla de la UTD le pone el punto decimal (Caudal 2234 -> 22.34).
+        return registro.Decimales is > 0 ? valor / Math.Pow(10, registro.Decimales.Value) : valor;
     }
 
     // Combina 1-2 registros de 16 bits según el tipo de dato y el orden de

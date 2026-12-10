@@ -27,8 +27,8 @@ public static class SiteConfigModbusIO
     // crítico que perder.
     private static readonly Dictionary<int, uint> _candidatosContrasena = new();
 
-    // ContrasenaUtd ocupa 2 registros consecutivos (249=palabra baja,
-    // 250=palabra alta) -- ver comentario en SiteRegisterMap sobre cómo se
+    // ContrasenaUtd ocupa 2 registros consecutivos (250=palabra baja,
+    // 251=palabra alta) -- ver comentario en SiteRegisterMap sobre cómo se
     // dedujo este orden. Estos dos helpers son los únicos que conocen ese
     // orden; todo el resto del archivo pasa por acá en vez de armar el
     // uint a mano.
@@ -743,7 +743,7 @@ public static class SiteConfigModbusIO
         }
     }
 
-    // Contraseña UTD (dirección 249): escribir el valor nuevo directo (un
+    // Contraseña UTD (dirección 250): escribir el valor nuevo directo (un
     // solo write) nunca persistía (confirmado con hardware real -- ACK
     // válido, pero relee 0 al toque). Hipótesis confirmada con hardware
     // real, calcada del flujo del Interrogador portátil (que sí logra
