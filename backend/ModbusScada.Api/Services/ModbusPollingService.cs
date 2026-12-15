@@ -42,6 +42,29 @@ public class ModbusPollingService : BackgroundService
     // físico de la UTD". Ver DetectarControlExternoAsync.
     private readonly Dictionary<int, bool> _controlExternoActivo = new();
 
+    // Nudge de arranque para Fecha/Hora: "Escoger" (registro 715, ver
+    // SiteRegisterMap.RegistroEscogerFechaHora) controla hacia dónde copia
+    // la macro fecha_hora.c de la UTD -- en 1 copia el reloj real HACIA
+    // 699-706 cada ciclo (lo que lee esta app); en 0 es al revés. Si la UTD
+    // arranca/reinicia con Escoger en 0 (sin nada en el proyecto que lo
+    // inicialice en 1 -- confirmado 2026-12-15 con el macro corregido,
+    // ver el comentario grande en VerificarCambioDeContrasenaAsync para el
+    // patrón equivalente con el PIN) 699-706 quedan congelados en lo que
+    // sea que haya ahí (típicamente 0 de fábrica) hasta que alguien entre a
+    // "Modificar"/"Guardar" en Fecha/Hora -- SalirModoEdicionFechaHoraAsync
+    // es el único lugar que pone Escoger=1 hoy. Eso explica el reporte de
+    // campo: Fecha/Hora no se leía al conectar, solo después de escribir y
+    // guardar una vez. Se escribe acá, una sola vez por dispositivo por
+    // corrida del backend (y solo si tuvo éxito -- si falla se reintenta el
+    // próximo ciclo), ANTES de la primera lectura de registros, para que
+    // 699-706 empiecen a refrescarse solos sin depender de una edición
+    // manual. Seguro de escribir sin coordinarse con una edición en curso:
+    // es la primera lectura de este dispositivo en esta corrida del
+    // backend, así que todavía no pudo haber ninguna sesión de
+    // "Modificar" abierta desde la app (nadie vio datos todavía para
+    // decidir editar algo).
+    private readonly HashSet<int> _escogerFechaHoraInicializado = new();
+
     public ModbusPollingService(
         IServiceScopeFactory scopeFactory,
         IHubContext<ModbusHub> hubContext,
@@ -276,6 +299,35 @@ public class ModbusPollingService : BackgroundService
                     Valor = valor,
                     Timestamp = DateTime.UtcNow
                 }, stoppingToken);
+        }
+
+        // Ver el comentario grande junto a _escogerFechaHoraInicializado
+        // más arriba. Va DESPUÉS del foreach de arriba a propósito -- ahí ya
+        // sabemos que el equipo responde de verdad (si estuviera
+        // desconectado, el foreach ya cortó la ejecución más arriba), así
+        // que esta escritura de más no le suma un timeout completo al caso
+        // "equipo desconectado". Esta misma lectura/ciclo todavía va a
+        // mostrar 699-706 con lo que haya quedado (potencialmente viejo) --
+        // recién el próximo ciclo de la macro de la UTD (hasta 1s después)
+        // los refresca de verdad, pero ya sin depender de que alguien edite
+        // y guarde Fecha/Hora primero.
+        if (!_escogerFechaHoraInicializado.Contains(dispositivo.Id))
+        {
+            try
+            {
+                await master.WriteSingleRegisterAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.RegistroEscogerFechaHora, 1);
+                _escogerFechaHoraInicializado.Add(dispositivo.Id);
+                _logger.LogInformation(
+                    "Escoger (Fecha/Hora, registro {Direccion}) inicializado en 1 para {Nombre} -- primer ciclo de esta corrida.",
+                    SiteRegisterMap.RegistroEscogerFechaHora, dispositivo.Nombre);
+            }
+            catch (Exception ex)
+            {
+                // Best-effort: si falla, se reintenta el próximo ciclo (no
+                // se agrega a _escogerFechaHoraInicializado).
+                _logger.LogDebug(ex,
+                    "No se pudo inicializar Escoger en 1 para {Nombre}, se reintenta el próximo ciclo.", dispositivo.Nombre);
+            }
         }
 
         // Lectura rápida y barata (un solo registro) para detectar si
