@@ -16,22 +16,19 @@ public class DispositivosController : ControllerBase
     private readonly ISiteConfigWriter _siteConfigWriter;
     private readonly IPuertoSerialDetector _puertoDetector;
     private readonly IModbusConnectionFactory _connectionFactory;
-    private readonly IFtpConexionProbador _ftpProbador;
 
     public DispositivosController(
         AppDbContext db,
         IModbusWriter modbusWriter,
         ISiteConfigWriter siteConfigWriter,
         IPuertoSerialDetector puertoDetector,
-        IModbusConnectionFactory connectionFactory,
-        IFtpConexionProbador ftpProbador)
+        IModbusConnectionFactory connectionFactory)
     {
         _db = db;
         _modbusWriter = modbusWriter;
         _siteConfigWriter = siteConfigWriter;
         _puertoDetector = puertoDetector;
         _connectionFactory = connectionFactory;
-        _ftpProbador = ftpProbador;
     }
 
     [HttpGet]
@@ -209,29 +206,6 @@ public class DispositivosController : ControllerBase
         }
 
         return NoContent();
-    }
-
-    // Prueba de conectividad FTP hecha por este backend, independiente del
-    // UTD (ver comentario en FtpConexionProbador.cs sobre por qué existe y
-    // qué NO confirma). Prueba lo que esté tecleado en el formulario, no lo
-    // último guardado -- justo para detectar un error de tecleo antes de
-    // guardar. No persiste nada.
-    [HttpPost("{id:int}/ftp/probar")]
-    public async Task<ActionResult<ProbarFtpResponse>> ProbarFtp(int id, [FromBody] ProbarFtpRequest request, CancellationToken ct)
-    {
-        var existe = await _db.Dispositivos.AnyAsync(d => d.Id == id);
-        if (!existe)
-        {
-            return NotFound();
-        }
-
-        var resultado = await _ftpProbador.ProbarAsync(
-            request.IpServidor ?? string.Empty,
-            request.Usuario ?? string.Empty,
-            request.Contrasena ?? string.Empty,
-            ct);
-
-        return new ProbarFtpResponse(resultado.Ok, resultado.Mensaje);
     }
 
     // Actualiza los datos de conexión Modbus (IP, puerto, slave id, TCP/RTU,
@@ -623,10 +597,6 @@ public record FtpRequest(
 // Body de POST .../ftp/enviar y .../sms/enviar -- 1 (UV) o 3 (Prueba),
 // igual que TipoMensaje de arriba.
 public record EnviarMensajeRequest(int TipoMensaje);
-
-public record ProbarFtpRequest(string? IpServidor, string? Usuario, string? Contrasena);
-
-public record ProbarFtpResponse(bool Ok, string Mensaje);
 
 public record AlarmasResponse(
     bool? Alimentacion,

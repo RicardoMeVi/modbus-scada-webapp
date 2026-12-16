@@ -67,16 +67,6 @@ export function enviarFtp(dispositivoId, tipoMensaje) {
   return api.post(`/api/dispositivos/${dispositivoId}/ftp/enviar`, { tipoMensaje });
 }
 
-// Prueba de conectividad FTP hecha por el backend, independiente del UTD
-// (ver FtpConexionProbador.cs): prueba lo tecleado en el formulario, no lo
-// último guardado. No confirma que un envío real desde el UTD vaya a
-// funcionar -- solo descarta errores de tecleo en IP/usuario/contraseña.
-export function probarFtp(dispositivoId, { ipServidor, usuario, contrasena }) {
-  return api
-    .post(`/api/dispositivos/${dispositivoId}/ftp/probar`, { ipServidor, usuario, contrasena }, { timeout: 10000 })
-    .then((res) => res.data);
-}
-
 // Estado de alarmas (registro 15 bits 0-4 + registro 29 bit 0 del equipo
 // real, o su equivalente simulado en modo mock) — ver GetAlarmas en
 // DispositivosController.

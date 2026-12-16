@@ -47,7 +47,6 @@ builder.Services.AddSingleton<IModbusConnectionFactory, ModbusConnectionFactory>
 builder.Services.AddHostedService<ModbusPollingService>();
 builder.Services.AddSingleton<IModbusWriter, RealModbusWriter>();
 builder.Services.AddSingleton<ISiteConfigWriter, RealSiteConfigWriter>();
-builder.Services.AddSingleton<IFtpConexionProbador, FtpConexionProbador>();
 
 builder.Services.AddCors(options =>
 {

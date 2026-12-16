@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { actualizarFtp, enviarFtp as enviarFtpApi, probarFtp } from "../api";
+import { actualizarFtp, enviarFtp as enviarFtpApi } from "../api";
 import { Toast } from "./Toast";
 import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
@@ -68,7 +67,7 @@ function camposDesde(dispositivo, conectado) {
   };
 }
 
-export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
+export function FichaFtp({ dispositivo, conectado }) {
   const { t } = useTranslation();
   const alarmas = useAlarmas(dispositivo.id, conectado);
   const [campos, setCampos] = useState(() => camposDesde(dispositivo, conectado));
@@ -80,35 +79,6 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState(null);
   const [enviando, setEnviando] = useState(false);
-  const [probando, setProbando] = useState(false);
-  // resultadoPrueba: queda puesto hasta la próxima prueba o hasta que se
-  // edite ip/usuario/contraseña (ver actualizarCampo) -- es lo que pinta el
-  // ícono en verde/rojo, a propósito más duradero que el Toast (que se
-  // cierra solo a los 4s, ver mostrarToastPrueba).
-  const [resultadoPrueba, setResultadoPrueba] = useState(null);
-  const [mostrarToastPrueba, setMostrarToastPrueba] = useState(false);
-  // Sin esto, "Probar conexión" quedaba habilitado sin internet y recién se
-  // enteraba al toque de agotar el timeout del backend (ver
-  // FtpConexionProbador) -- navigator.onLine deja deshabilitarlo de una,
-  // sin esperar nada. No reemplaza la prueba real (onLine solo dice que el
-  // SO tiene alguna interfaz de red activa, no que el servidor de FTP sea
-  // alcanzable), pero cubre el caso más común: esta notebook sin ninguna
-  // conexión.
-  const [enLinea, setEnLinea] = useState(() => navigator.onLine);
-  useEffect(() => {
-    function marcarEnLinea() {
-      setEnLinea(true);
-    }
-    function marcarSinConexion() {
-      setEnLinea(false);
-    }
-    window.addEventListener("online", marcarEnLinea);
-    window.addEventListener("offline", marcarSinConexion);
-    return () => {
-      window.removeEventListener("online", marcarEnLinea);
-      window.removeEventListener("offline", marcarSinConexion);
-    };
-  }, []);
   const [mostrarContrasena, setMostrarContrasena] = useState(false);
   // Ver comentario igual en FichaSitio.jsx: protege el valor recién
   // guardado hasta que useDispositivos (refresco cada 10s) lo alcance, para
@@ -186,14 +156,6 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
     if (campo !== "tipoMensaje") {
       setEditando(true);
       setCamposTocados((prev) => (prev.has(campo) ? prev : new Set(prev).add(campo)));
-    }
-    // El resultado de "Probar conexión" queda obsoleto en cuanto se toca
-    // alguno de los 3 campos que de verdad probó (ver probarConexion) --
-    // sin esto, el ícono se quedaba en verde/rojo mostrando el resultado de
-    // datos que ya no son los de ahora.
-    if (campo === "ipServidor" || campo === "usuario" || campo === "contrasena") {
-      setResultadoPrueba(null);
-      setMostrarToastPrueba(false);
     }
     setEstado(null);
     setCampos((prev) => ({ ...prev, [campo]: valor }));
@@ -279,8 +241,6 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
   async function enviarFtp() {
     setEnviando(true);
     setEstado(null);
-    setResultadoPrueba(null);
-    setMostrarToastPrueba(false);
     try {
       await enviarFtpApi(dispositivo.id, Number(campos.tipoMensaje));
       setEstado("enviado");
@@ -295,37 +255,10 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
     }
   }
 
-  // Prueba de diagnóstico hecha por este backend (login FTP real contra lo
-  // tecleado, sin guardar nada) -- ver comentario en FtpConexionProbador.cs
-  // sobre qué confirma y qué no (no reemplaza verificar que el archivo haya
-  // llegado, y necesita que esta máquina tenga salida a internet).
-  async function probarConexion() {
-    setProbando(true);
-    setResultadoPrueba(null);
-    setMostrarToastPrueba(false);
-    setEstado(null);
-    try {
-      const resultado = await probarFtp(dispositivo.id, {
-        ipServidor: campos.ipServidor,
-        usuario: campos.usuario,
-        contrasena: campos.contrasena,
-      });
-      setResultadoPrueba(resultado);
-      setMostrarToastPrueba(true);
-    } catch {
-      setResultadoPrueba({ ok: false, mensaje: t("ftp.pruebaErrorGenerico") });
-      setMostrarToastPrueba(true);
-    } finally {
-      setProbando(false);
-    }
-  }
-
   async function guardar(e) {
     e.preventDefault();
     if (hayErrores) return;
     setGuardando(true);
-    setResultadoPrueba(null);
-    setMostrarToastPrueba(false);
     try {
       await actualizarFtp(dispositivo.id, {
         ipServidor: campos.ipServidor || null,
@@ -357,60 +290,8 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
     }
   }
 
-  // Botón "Probar conexión" + resultado, portados al encabezado de la
-  // tarjeta (ver contenedorAccionesHeader en Ftp.jsx) en vez de vivir en el
-  // cuerpo del formulario -- a pedido, para no competir visualmente con los
-  // campos de abajo.
-  const puedeProbarConexion =
-    enLinea && !probando && !guardando && !enviando && campos.ipServidor !== "" && campos.usuario !== "" && campos.contrasena !== "";
-
-  // Prioridad: si ya hay un resultado, el ícono queda en verde/rojo según
-  // ese resultado (hasta que se edite ip/usuario/contraseña, ver
-  // actualizarCampo) -- "--listo" (acento, sin color de resultado) es solo
-  // el estado intermedio antes de la primera prueba, o mientras se repite.
-  const claseEstadoBoton = resultadoPrueba
-    ? resultadoPrueba.ok
-      ? " enlace-probar-ftp--ok"
-      : " enlace-probar-ftp--mal"
-    : puedeProbarConexion
-      ? " enlace-probar-ftp--listo"
-      : "";
-
-  const accionesHeader = contenedorAccionesHeader
-    ? createPortal(
-        <>
-          <button
-            type="button"
-            className={`enlace-probar-ftp${claseEstadoBoton}`}
-            onClick={probarConexion}
-            disabled={!puedeProbarConexion}
-            title={!enLinea ? t("ftp.probarConexionSinInternet") : undefined}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M16 7h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4" />
-              <path d="M8 7H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h4" />
-              <line x1="12" y1="4" x2="12" y2="20" />
-            </svg>
-            {probando ? t("ftp.probando") : t("ftp.probarConexion")}
-          </button>
-          <span
-            className={`icono-ayuda${puedeProbarConexion ? " icono-ayuda--listo" : ""}`}
-            title={t("ftp.probarConexionAyuda")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="16" x2="12" y2="11" />
-              <line x1="12" y1="8" x2="12.01" y2="8" />
-            </svg>
-          </span>
-        </>,
-        contenedorAccionesHeader
-      )
-    : null;
-
   return (
     <form className="ficha-sitio" onSubmit={guardar}>
-      {accionesHeader}
       <div className="ficha-sitio-grid">
         <label className="campo-ancho">
           {t("ftp.ipServidor")}
@@ -600,13 +481,6 @@ export function FichaFtp({ dispositivo, conectado, contenedorAccionesHeader }) {
                   : t("ftp.toastError")
           }
           onCerrar={() => setEstado(null)}
-        />
-      )}
-      {mostrarToastPrueba && resultadoPrueba && (
-        <Toast
-          tipo={resultadoPrueba.ok ? "ok" : "error"}
-          mensaje={resultadoPrueba.mensaje}
-          onCerrar={() => setMostrarToastPrueba(false)}
         />
       )}
     </form>
