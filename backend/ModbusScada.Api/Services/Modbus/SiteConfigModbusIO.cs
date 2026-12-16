@@ -392,32 +392,7 @@ public static class SiteConfigModbusIO
 
     public static bool HaySesionActiva(int dispositivoId) => _sesionesActivas.ContainsKey(dispositivoId);
 
-    // SIN USAR -- versión intermedia descartada. Pulsaba el Coil 11 DESPUÉS
-    // de escribir el campo (prender, pausa, apagar), sin tocar el registro
-    // 716, imitando el pulso de EnvioSMS/EnvioFTP. Reemplazada por el par
-    // Entrar/SalirModoEdicionFechaHoraAsync de abajo, que SÍ están en uso
-    // (ver RealModbusWriter.EntrarModoEdicionFechaHoraAsync/
-    // GuardarFechaHoraAsync, v3): el usuario confirmó que en el equipo
-    // físico real el botón "Modificar"→"OK" se sostiene hasta que se
-    // aprieta "OK", no un pulso corto -- y que la macro Kinco liga ese
-    // texto al registro 716, no solo al Coil 11 (ver comentario grande en
-    // SiteRegisterMap.RegistroModoEdicionFechaHora).
-    public static async Task PulsarModificarFechaHoraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)
-    {
-        try
-        {
-            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, true);
-            await Task.Delay(EsperaCorta);
-            await master.WriteSingleCoilAsync(dispositivo.SlaveId, (ushort)SiteRegisterMap.CoilModificarFechaHora, false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "No se pudo pulsar el Coil 'Modificar' Fecha/Hora ({Direccion}) del dispositivo {Nombre}",
-                SiteRegisterMap.CoilModificarFechaHora, dispositivo.Nombre);
-        }
-    }
-
-    // EN USO (v3) -- llamado desde RealModbusWriter.EntrarModoEdicionFechaHoraAsync
+    // Llamado desde RealModbusWriter.EntrarModoEdicionFechaHoraAsync
     // (botón "Modificar" de la app). El switch "Modificar" de esa pantalla
     // en el proyecto Kinco (Coil 11) hace que una macro ponga el Holding
     // Register 716 en 0 al entrar y en 1 al salir (ver comentario grande en
@@ -490,8 +465,8 @@ public static class SiteConfigModbusIO
         }
     }
 
-    // EN USO (v3) -- llamado desde RealModbusWriter.GuardarFechaHoraAsync
-    // (botón "Guardar"/"OK" de la app), después de escribir los campos.
+    // Llamado desde RealModbusWriter.GuardarFechaHoraAsync (botón
+    // "Guardar"/"OK" de la app), después de escribir los campos.
     // Simétrico al de arriba: Coil 11 a false ("OK", vuelve a mostrar
     // "Modificar") y registro 716 de vuelta a 1.
     public static async Task SalirModoEdicionFechaHoraAsync(IModbusMaster master, Dispositivo dispositivo, ILogger logger)

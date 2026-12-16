@@ -172,34 +172,24 @@ public class RealModbusWriter : IModbusWriter
         }
     }
 
-    // v3 EN PRUEBA -- primer paso del flujo de dos pasos para Fecha/Hora.
-    // Toma el candado de escritura (registro 26) y AHORA TAMBIÉN activa el
-    // modo edición completo (Coil 11 a 1 + Registro 716 a 0, ver
+    // Primer paso del flujo de dos pasos para Fecha/Hora. Toma el candado
+    // de escritura (registro 26) y activa el modo edición completo (Coil
+    // 11 a 1 + Registro 716 a 0, ver
     // SiteConfigModbusIO.EntrarModoEdicionFechaHoraAsync), sostenido -- no
-    // se apaga hasta que se llame a GuardarFechaHoraAsync.
-    //
-    // Por qué el cambio (v2 -> v3): el usuario reportó que en el equipo
-    // FÍSICO real, al apretar "Modificar" el botón cambia a "OK" y se
-    // QUEDA así (sostenido) hasta que se aprieta "OK" -- recién ahí vuelve
-    // a "Modificar". v2 (más abajo en el historial) no tocaba el Coil acá
-    // -- solo lo pulsaba pegado a la escritura en Guardar -- así que el
-    // panel físico nunca mostraba "OK" al apretar Modificar desde la app,
-    // contradiciendo el comportamiento real. La hipótesis del "flanco"
-    // (v2: hace falta un 0→1 fresco pegado a la escritura, sostenerlo
-    // antes no sirve) se había probado ÚNICAMENTE escribiendo el Coil 11
-    // solo, sin el Registro 716 -- que según la macro Kinco
-    // (`modhrfecha.c`) es el que de verdad decide qué texto mostrar y si
-    // los campos están desbloqueados (ver comentario grande en
-    // `SiteRegisterMap.RegistroModoEdicionFechaHora`). v3 prueba escribir
-    // los dos juntos y sostenidos, replicando exactamente lo que hace el
-    // switch físico "Modificar"/"Guardar". El `using` de acá abajo suelta
-    // nada más el candado LOCAL del puerto serial (para que el sondeo de
-    // fondo pueda seguir leyendo mientras el usuario edita en el
-    // navegador) -- el registro 26 (y ahora también Coil 11/716) quedan
-    // así en el EQUIPO hasta que GuardarFechaHoraAsync los devuelva. Si el
-    // usuario nunca llega a guardar, queda así hasta el próximo Modificar/
-    // guardado puntual -- mismo trade-off ya documentado para el candado
-    // por pantalla que se probó antes.
+    // se apaga hasta que se llame a GuardarFechaHoraAsync. Replica el
+    // comportamiento real del panel físico: al apretar "Modificar" el
+    // botón cambia a "OK" y se queda así hasta que se aprieta "OK" (no un
+    // pulso corto) -- y la macro Kinco (`modhrfecha.c`) liga ese texto al
+    // Registro 716, no solo al Coil 11, así que hacen falta los dos juntos
+    // y sostenidos (ver comentario grande en
+    // `SiteRegisterMap.RegistroModoEdicionFechaHora`). El `using` de acá
+    // abajo suelta nada más el candado LOCAL del puerto serial (para que
+    // el sondeo de fondo pueda seguir leyendo mientras el usuario edita en
+    // el navegador) -- el registro 26 (y Coil 11/716) quedan así en el
+    // EQUIPO hasta que GuardarFechaHoraAsync los devuelva. Si el usuario
+    // nunca llega a guardar, queda así hasta el próximo Modificar/guardado
+    // puntual -- mismo trade-off ya documentado para el candado por
+    // pantalla que se probó antes.
     public async Task<bool> EntrarModoEdicionFechaHoraAsync(Dispositivo dispositivo, CancellationToken ct = default)
     {
         using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
@@ -216,18 +206,16 @@ public class RealModbusWriter : IModbusWriter
         }, ct);
     }
 
-    // v3 EN PRUEBA -- segundo paso. Escribe TODOS los campos editados de
-    // una sesión (sin volver a tomar el candado 26, ya está tomado, ni
-    // pulsar el Coil 11, ya está sostenido en 1 desde
-    // EntrarModoEdicionFechaHoraAsync). Al final, sale del modo edición
-    // (Coil 11 a 0 + registro 716 a 1 -- SalirModoEdicionFechaHoraAsync,
-    // replica el "OK" físico) y suelta el candado. Devuelve los nombres de
-    // los campos que NO se sostuvieron tras la relectura (vacío = todos
-    // bien; en pruebas anteriores contra la UTD real nunca estuvo vacío --
-    // el PLC revierte el valor en 1-2s, problema YA CONOCIDO y comunicado
-    // al equipo de UTD: pisa 699-704 con su reloj real cada ciclo de
-    // escaneo -- no hay más que ajustar de este lado hasta que ahí saquen
-    // esa condición).
+    // Segundo paso. Escribe todos los campos editados de una sesión (sin
+    // volver a tomar el candado 26, ya está tomado, ni pulsar el Coil 11,
+    // ya está sostenido en 1 desde EntrarModoEdicionFechaHoraAsync). Al
+    // final, sale del modo edición (Coil 11 a 0 + registro 716 a 1 --
+    // SalirModoEdicionFechaHoraAsync, replica el "OK" físico) y suelta el
+    // candado. Devuelve los nombres de los campos que NO se sostuvieron
+    // tras la relectura (vacío = todos bien) -- ver CONTEXTO-ANIO-2026-12-08.txt
+    // para la investigación del bug de Año que motivó buena parte de este
+    // flujo, ya resuelto del lado de la UTD (corrección al macro
+    // fecha_hora.c).
     public async Task<IReadOnlyList<string>> GuardarFechaHoraAsync(
         Dispositivo dispositivo, IReadOnlyList<(RegistroModbus Registro, double Valor)> cambios, CancellationToken ct = default)
     {
