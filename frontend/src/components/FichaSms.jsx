@@ -273,11 +273,11 @@ export function FichaSms({ dispositivo, conectado }) {
           {t("sms.tipoMensaje")}
           <select
             value={campos.tipoMensaje}
-            className={claseCampo("tipoMensaje")}
+            className={claseCampo("tipoMensaje", campos.tipoMensaje === "" && "select-placeholder")}
             disabled={enviando || guardando}
             onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}
           >
-            <option value="">{t("comun.seleccionaTipo")}</option>
+            <option value="">{t("comun.leyendaTipoMensaje")}</option>
             <option value="1">{t("comun.tipoUv")}</option>
             <option value="3">{t("comun.tipoPrueba")}</option>
           </select>
@@ -285,8 +285,6 @@ export function FichaSms({ dispositivo, conectado }) {
       </div>
 
       <div className="ficha-pie">
-        <p className="ficha-sms-leyenda">{t("comun.leyendaTipoMensaje")}</p>
-
         {!enviando && tipoMensajeValido && (
           <button
             type="button"

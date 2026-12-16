@@ -749,20 +749,12 @@
   left: 0.5rem;
 }
 
-.ficha-sms-leyenda {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--text);
-}
-
-/* Pie del formulario de SMS: leyenda a la izquierda, acción (Enviar /
-   loader) a la derecha — reemplaza el loader posicionado en absoluto por
-   flujo normal, ya no hace falta ese truco porque ahora vive en su propio
-   renglón en vez de flotar sobre la grilla. */
+/* Pie del formulario de SMS: el botón Enviar alineado a la derecha, en
+   su propio renglón en vez de flotar sobre la grilla. */
 .ficha-pie {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 1rem;
   margin: 1.1rem 0 1.5rem;
