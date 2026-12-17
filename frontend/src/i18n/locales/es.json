@@ -169,7 +169,7 @@
   },
   "modal": {
     "titulo": "Contraseña UV",
-    "placeholder": "Ingresa el PIN",
+    "placeholder": "Contraseña",
     "pinIncorrecto": "PIN incorrecto",
     "sinConexion": "No se pudo conectar con el backend. ¿Está corriendo?",
     "sinConexionEquipo": "Sin conexión con el equipo. No se puede ingresar.",
