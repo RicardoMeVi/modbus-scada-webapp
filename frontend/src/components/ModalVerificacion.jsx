@@ -24,6 +24,7 @@ export function ModalVerificacion({ onClose, onSuccess, conectado }) {
   const [valor, setValor] = useState("");
   const [error, setError] = useState(null);
   const [verificando, setVerificando] = useState(false);
+  const [mostrar, setMostrar] = useState(false);
 
   async function confirmar(e) {
     e.preventDefault();
@@ -55,18 +56,39 @@ export function ModalVerificacion({ onClose, onSuccess, conectado }) {
         </div>
 
         <form className="modal-body" onSubmit={confirmar}>
-          <input
-            type="password"
-            className={`modal-input ${error ? "error" : ""}`}
-            placeholder={t("modal.placeholder")}
-            value={valor}
-            onChange={(e) => {
-              setError(null);
-              setValor(e.target.value);
-            }}
-            disabled={verificando}
-            autoFocus
-          />
+          <div className="modal-input-contenedor">
+            <input
+              type={mostrar ? "text" : "password"}
+              className={`modal-input ${error ? "error" : ""}`}
+              placeholder={t("modal.placeholder")}
+              value={valor}
+              onChange={(e) => {
+                setError(null);
+                setValor(e.target.value);
+              }}
+              disabled={verificando}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="boton-ojo"
+              onClick={() => setMostrar((v) => !v)}
+              aria-label={mostrar ? t("comun.ocultarContrasena") : t("comun.mostrarContrasena")}
+            >
+              {mostrar ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 3l18 18" />
+                  <path d="M10.6 10.6a3 3 0 0 0 4.24 4.24" />
+                  <path d="M9.9 4.24A10.4 10.4 0 0 1 12 4c6.5 0 10 7 10 7a17 17 0 0 1-3.06 3.94M6.1 6.1A17.4 17.4 0 0 0 2 11s3.5 7 10 7a10.4 10.4 0 0 0 4.1-.83" />
+                </svg>
+              )}
+            </button>
+          </div>
           {error === "incorrecto" && <p className="modal-error-msg">{t("modal.pinIncorrecto")}</p>}
           {error === "conexion" && <p className="modal-error-msg">{t("modal.sinConexion")}</p>}
           {error === "equipo" && <p className="modal-error-msg">{t("modal.sinConexionEquipo")}</p>}

@@ -16,6 +16,6 @@ public class RegistroModbus
     // Decimales implícitos del valor entero que guarda el equipo: el valor
     // leído se divide entre 10^Decimales. Es lo mismo que hace la pantalla
     // Kinco de la UTD con el "punto decimal" de un componente numérico (ej.
-    // Decimales=1: guarda 2234 y muestra 223.4). Null o 0 = sin escala.
+    // Caudal, Decimales=2: guarda 806 y muestra 8.06). Null o 0 = sin escala.
     public int? Decimales { get; set; }
 }

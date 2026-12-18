@@ -26,18 +26,18 @@ namespace ModbusScada.Api.Services;
 // En ConvertirValor (ModbusPollingService), "DCBA" significa registros[1] =
 // palabra alta y registros[0] = palabra baja, que es justo este orden.
 //
-// Decimales (2026-12-09): el Caudal en la app salía 10 veces mayor que en la
-// pantalla de la UTD (UTD 22.22 -> app 222.2, dato de campo del usuario), así
-// que la app divide entre 10 (ver RegistroModbus.Decimales). Pendiente
-// confirmar con una lectura cruda de 8-9 con flujo distinto de cero. El
-// Totalizado no lleva decimales: 745 en el registro = 745 m3 en la UTD.
+// Decimales: el Caudal llega como entero con 2 decimales implícitos.
+// Confirmado en campo el 2026-12-18 con flujo real: UTD 8.06 m3/h, app
+// dividiendo entre 10 mostraba 80.60 -> crudo 806 -> se divide entre 100
+// (ver RegistroModbus.Decimales). El Totalizado no lleva decimales: 745 en
+// el registro = 745 m3 en la UTD.
 public static class MedidoresRegistros
 {
     public const string Caudal = "Caudal instantáneo";
     public const string Totalizado = "Totalizado";
     public const int DireccionCaudal = 8;
     public const int DireccionTotalizado = 10;
-    public const int DecimalesCaudal = 1;
+    public const int DecimalesCaudal = 2;
     public const int DecimalesTotalizado = 0;
     public const TipoDatoModbus TipoDato = TipoDatoModbus.UInt32;
     public const string OrdenBytes = "DCBA";

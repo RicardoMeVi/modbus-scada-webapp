@@ -159,7 +159,10 @@ export function PantallaSitio() {
 
       <div className="pantalla-sitio-stats">
         {registrosHero.map((registro) => {
-          const lectura = lecturas[registro.id];
+          // `lecturas` guarda la última lectura recibida y nunca se limpia:
+          // sin este gate, al perder el equipo seguía mostrando el último
+          // valor (ej. Totalizado 745) junto al aviso de "sin conexión".
+          const lectura = equipoConectado ? lecturas[registro.id] : null;
           return (
             <div key={registro.id} className="stat-tile">
               <span className="stat-label">{registro.nombre}</span>

@@ -47,7 +47,8 @@ export function Medidores({ lecturas, conectado }) {
                 <p className="card-subtitulo">{t("medidores.lecturasTiempoReal")}</p>
                 <div className="resumen-grid">
                   {registros.map((registro) => {
-                    const lectura = lecturas[registro.id];
+                    // Sin equipo: 0.00, no la última lectura guardada (ver PantallaSitio).
+                    const lectura = conectado ? lecturas[registro.id] : null;
                     return (
                       <div key={registro.id} className="resumen-card">
                         <span className="resumen-label">{traducirNombreRegistro(t, registro.nombre)}</span>

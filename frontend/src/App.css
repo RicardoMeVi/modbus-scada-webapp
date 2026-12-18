@@ -649,6 +649,14 @@
   color: var(--accent);
 }
 
+/* WebView2 (Edge) agrega su propio ojo de "mostrar contraseña" y una "x"
+   de borrar dentro de los inputs. La app ya tiene su .boton-ojo, así que
+   el nativo salía duplicado junto a él. */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
 /* Ícono a la izquierda dentro del input (teléfono, reloj, candado, etc.).
    Se combina con .campo-con-copiar agregando ambas clases al mismo div. */
 .campo-icono {

@@ -90,6 +90,23 @@
   text-align: center;
 }
 
+/* Ojo de mostrar/ocultar dentro del input. Padding igual a ambos lados
+   para que el texto centrado siga quedando al centro. */
+.modal-input-contenedor {
+  position: relative;
+}
+
+.modal-input-contenedor .modal-input {
+  padding: 0 2.4rem;
+}
+
+.modal-input-contenedor .boton-ojo {
+  position: absolute;
+  top: 50%;
+  right: 0.6rem;
+  transform: translateY(-50%);
+}
+
 .modal-input::placeholder {
   color: var(--text);
   opacity: 0.6;
