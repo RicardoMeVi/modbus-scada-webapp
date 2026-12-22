@@ -19,7 +19,14 @@ const UMBRAL_DATO_RECIENTE_MS = 7_000;
 // PantallaSitio.jsx (splash: tapa el PIN con un loader hasta tener señal
 // real, para no rechazar un PIN correcto contra un valor todavía no
 // confirmado -- ver comentario en PantallaSitio.jsx).
-export function useEquipoConectado(dispositivos, lecturas, conectadoHub) {
+//
+// `estadoEquipo` (de useModbusHub): estado calculado por el backend con un
+// latido cada 500 ms y el chequeo del puerto COM (ver
+// EstadoConexionEquipo.cs) -- detecta la desconexión en ~1-2s. Si ya llegó
+// para alguno de estos dispositivos, manda él; el chequeo de antigüedad de
+// lecturas de abajo queda como respaldo (ej. dispositivos TCP, que el
+// latido no cubre, o los primeros instantes antes del primer aviso).
+export function useEquipoConectado(dispositivos, lecturas, conectadoHub, estadoEquipo = {}) {
   // Sin esto, el chequeo de antigüedad de abajo solo se recalcula cuando
   // llega una lectura nueva por SignalR -- si el equipo se desconecta y deja
   // de mandar lecturas, nada dispara un re-render y la última lectura sigue
@@ -31,6 +38,11 @@ export function useEquipoConectado(dispositivos, lecturas, conectadoHub) {
     const id = setInterval(() => forzarTick((n) => n + 1), 2000);
     return () => clearInterval(id);
   }, []);
+
+  const estadosConocidos = dispositivos.map((d) => estadoEquipo[d.id]).filter((v) => v !== undefined);
+  if (estadosConocidos.length > 0) {
+    return conectadoHub && estadosConocidos.some(Boolean);
+  }
 
   const hayDatosReales = dispositivos.some((d) =>
     d.registros.some((r) => {

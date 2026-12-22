@@ -35,7 +35,7 @@ function App() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [seccionActiva, setSeccionActiva] = useState(SECCIONES[0].id);
-  const { lecturas, conectado, avisoNoSostenido, limpiarAvisoNoSostenido } = useModbusHub();
+  const { lecturas, conectado, estadoEquipo, avisoNoSostenido, limpiarAvisoNoSostenido } = useModbusHub();
   const { dispositivos } = useDispositivos();
   const seccion = SECCIONES.find((s) => s.id === seccionActiva);
 
@@ -57,7 +57,26 @@ function App() {
   // con el equipo Modbus totalmente desconectado -- no sirve para el
   // indicador que ve el técnico. useEquipoConectado exige además una
   // lectura real reciente (ver ese hook para el detalle y el umbral).
-  const equipoConectado = useEquipoConectado(dispositivos, lecturas, conectado);
+  const equipoConectado = useEquipoConectado(dispositivos, lecturas, conectado, estadoEquipo);
+
+  // Al perder el equipo estando en el panel: volver a la pantalla de sitio
+  // y cerrar la sesión, para que pida el PIN otra vez contra la UTD que se
+  // conecte después (puede ser otro pozo). Solo en la transición
+  // conectado -> desconectado: al entrar al panel `equipoConectado`
+  // arranca en false hasta el primer dato, y eso no es una desconexión.
+  // Sin preguntar por cambios sin guardar: sin equipo no hay cómo
+  // guardarlos de todos modos.
+  const equipoConectadoAntesRef = useRef(false);
+  useEffect(() => {
+    const estabaConectado = equipoConectadoAntesRef.current;
+    equipoConectadoAntesRef.current = equipoConectado;
+    if (estabaConectado && !equipoConectado) {
+      hayCambiosSinGuardarRef.current = false;
+      salirDeSesion();
+      navigate("/", { state: { motivo: "conexionPerdida" } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipoConectado]);
 
   // Ref compartido (ver CambiosSinGuardarContext) con la Ficha que esté
   // montada: cada una avisa ahí si tiene campos editados sin guardar. Antes

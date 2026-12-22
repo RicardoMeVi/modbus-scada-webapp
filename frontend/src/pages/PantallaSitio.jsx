@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getDispositivo, getDispositivos, getNombrePozo } from "../api";
+import { llaveNsut } from "../config/nsut";
 import { useModbusHub } from "../hooks/useModbusHub";
 import { useEquipoConectado } from "../hooks/useEquipoConectado";
 import { ModalVerificacion } from "../components/ModalVerificacion";
 import { ModalConexion } from "../components/ModalConexion";
 import { CargandoSenal } from "../components/CargandoSenal";
+import { Toast } from "../components/Toast";
 import { BotonTema } from "../components/layout/BotonTema";
 import { IconoSeccion } from "../components/icons/IconoSeccion";
 import logo from "../assets/Logo.png";
@@ -42,14 +44,29 @@ export function PantallaSitio() {
   const { t } = useTranslation();
   const { dispositivoId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  // El panel (App.jsx) manda acá con este motivo cuando se pierde el
+  // equipo: se avisa por qué volvió y se salta el splash (no es un
+  // arranque, sería una espera de más justo cuando algo falló).
+  const vieneDeConexionPerdida = location.state?.motivo === "conexionPerdida";
+  const [avisoConexionPerdida, setAvisoConexionPerdida] = useState(vieneDeConexionPerdida);
   const [dispositivo, setDispositivo] = useState(null);
   const [nombrePozo, setNombrePozo] = useState(null);
   const [error, setError] = useState(null);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modalConexionAbierto, setModalConexionAbierto] = useState(false);
-  const [mostrarSplash, setMostrarSplash] = useState(true);
-  const { lecturas, conectado } = useModbusHub();
-  const equipoConectado = useEquipoConectado(dispositivo ? [dispositivo] : [], lecturas, conectado);
+  const [mostrarSplash, setMostrarSplash] = useState(!vieneDeConexionPerdida);
+
+  // Limpiar el motivo del historial: si no, recargar la página volvería a
+  // mostrar el aviso.
+  useEffect(() => {
+    if (vieneDeConexionPerdida) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { lecturas, conectado, estadoEquipo } = useModbusHub();
+  const equipoConectado = useEquipoConectado(dispositivo ? [dispositivo] : [], lecturas, conectado, estadoEquipo);
 
   // Splash fijo y corto, sin relación con equipoConectado -- ver
   // SplashTiempoMs arriba.
@@ -78,7 +95,7 @@ export function PantallaSitio() {
   }, [dispositivoId, t]);
 
   // Nombre "amigable" del pozo (ver Models/NombrePozo.cs en el backend):
-  // se busca por NSM, no por dispositivo.nombre (que es local a ESTA
+  // se busca por NSUT (número de serie de la UTD), no por dispositivo.nombre (que es local a ESTA
   // notebook, ver comentario grande arriba) -- así, el título que ve el
   // técnico es el del pozo físico al que está conectado ahora mismo, no el
   // de la última vez que esta notebook se usó en otro lado. dispositivo.nsm
@@ -92,12 +109,13 @@ export function PantallaSitio() {
   // confirmado AHORA MISMO o nadie le puso nombre a este pozo, se cae a
   // dispositivo.nombre como respaldo.
   useEffect(() => {
-    if (!dispositivo?.nsm || !equipoConectado) {
+    const nsut = llaveNsut(dispositivo?.nsut);
+    if (!nsut || !equipoConectado) {
       setNombrePozo(null);
       return;
     }
-    getNombrePozo(dispositivo.nsm).then(setNombrePozo);
-  }, [dispositivo?.nsm, equipoConectado]);
+    getNombrePozo(nsut).then(setNombrePozo);
+  }, [dispositivo?.nsut, equipoConectado]);
 
   const registrosHero = dispositivo?.registros.filter((r) => NOMBRES_HERO.includes(r.nombre)) ?? [];
 
@@ -183,6 +201,13 @@ export function PantallaSitio() {
         />
       )}
       {modalConexion}
+      {avisoConexionPerdida && (
+        <Toast
+          tipo="error"
+          mensaje={t("pantallaSitio.conexionPerdida")}
+          onCerrar={() => setAvisoConexionPerdida(false)}
+        />
+      )}
     </div>
   );
 }

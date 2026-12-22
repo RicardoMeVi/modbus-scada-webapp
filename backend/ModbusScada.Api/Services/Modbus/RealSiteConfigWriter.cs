@@ -14,22 +14,42 @@ public class RealSiteConfigWriter : ISiteConfigWriter
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IHubContext<ModbusHub> _hubContext;
     private readonly ILogger<RealSiteConfigWriter> _logger;
+    private readonly EstadoConexionEquipo _estadoConexion;
     private readonly ModbusFactory _modbusFactory = new();
 
     public RealSiteConfigWriter(
         IModbusConnectionFactory connectionFactory,
         IServiceScopeFactory scopeFactory,
         IHubContext<ModbusHub> hubContext,
-        ILogger<RealSiteConfigWriter> logger)
+        ILogger<RealSiteConfigWriter> logger,
+        EstadoConexionEquipo estadoConexion)
     {
         _connectionFactory = connectionFactory;
         _scopeFactory = scopeFactory;
         _hubContext = hubContext;
         _logger = logger;
+        _estadoConexion = estadoConexion;
+    }
+
+    // Con el equipo ya marcado como desconectado (latido/puerto COM, ver
+    // EstadoConexionEquipo) no se intenta nada: antes, un "Guardar" sin
+    // cambios no tocaba el equipo y respondía "guardado correctamente" aun
+    // sin cable; y uno con cambios se quedaba esperando timeouts.
+    private bool SinEquipo(Dispositivo dispositivo, string accion)
+    {
+        if (_estadoConexion.EstaConectado(dispositivo.Id) != false)
+        {
+            return false;
+        }
+
+        _logger.LogWarning("{Accion} rechazado: el equipo {Nombre} está desconectado.", accion, dispositivo.Nombre);
+        return true;
     }
 
     public async Task<bool> EscribirAsync(Dispositivo dispositivo, IReadOnlySet<string> camposModificados)
     {
+        if (SinEquipo(dispositivo, "Guardado")) return false;
+
         // Instrumentación temporal para medir en campo dónde se va el
         // tiempo de un guardado -- cuánto se esperó el candado del puerto
         // (contención con el sondeo de fondo, que lo toma cada 5s) vs.
@@ -152,6 +172,8 @@ public class RealSiteConfigWriter : ISiteConfigWriter
 
     public async Task<bool> DispararEnvioFtpAsync(Dispositivo dispositivo, int tipoMensaje)
     {
+        if (SinEquipo(dispositivo, "Envío de FTP")) return false;
+
         // Mismo candado que EscribirAsync -- ver comentario ahí sobre por
         // qué (evitar que esto se entrelace en el cable con el sondeo de
         // fondo).
@@ -182,6 +204,8 @@ public class RealSiteConfigWriter : ISiteConfigWriter
 
     public async Task<bool> DispararEnvioSmsAsync(Dispositivo dispositivo, int tipoMensaje)
     {
+        if (SinEquipo(dispositivo, "Envío de SMS")) return false;
+
         using var bloqueo = await _connectionFactory.BloquearAsync(dispositivo.Id);
 
         try

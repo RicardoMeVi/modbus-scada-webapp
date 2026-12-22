@@ -50,7 +50,15 @@ public class ModbusConnectionFactory : IModbusConnectionFactory, IDisposable
             ReadTimeout = 1000,
             WriteTimeout = 1000
         };
-        puerto.Open();
+        try
+        {
+            AperturaSerial.AbrirConReintento(puerto);
+        }
+        catch
+        {
+            puerto.Dispose();
+            throw;
+        }
 
         var transporte = _modbusFactory.CreateRtuTransport(new SerialPortStreamAdapter(puerto));
         IModbusMaster master = _modbusFactory.CreateMaster(transporte);
@@ -80,11 +88,13 @@ public class ModbusConnectionFactory : IModbusConnectionFactory, IDisposable
         conexion.Puerto.Dispose();
     }
 
-    public void Dispose()
+    public void CerrarTodasLasConexionesRtu()
     {
         foreach (var puertoNombre in _conexiones.Keys.ToList())
         {
             CerrarConexionRtu(puertoNombre);
         }
     }
+
+    public void Dispose() => CerrarTodasLasConexionesRtu();
 }

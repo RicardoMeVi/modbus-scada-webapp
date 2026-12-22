@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { actualizarFtp, enviarFtp as enviarFtpApi } from "../api";
+import { camposQueSeVacian } from "../config/camposVacios";
 import { Toast } from "./Toast";
 import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
-import { useAlarmas } from "../hooks/useAlarmas";
+import { useAlarmas, estadoAlarma } from "../hooks/useAlarmas";
 import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
-const CLAVES_CAMPOS = ["ipServidor", "usuario", "contrasena", "carpeta", "horaEnvio", "minutoEnvio", "tipoMensaje"];
+// Sin "tipoMensaje": nunca viene del equipo ni de la base (ver camposDesde),
+// así que compararlo dejaba el formulario sin refrescar tras guardar con un
+// tipo elegido.
+const CLAVES_CAMPOS = ["ipServidor", "usuario", "contrasena", "carpeta", "horaEnvio", "minutoEnvio"];
 
 function camposIguales(a, b) {
   return CLAVES_CAMPOS.every((clave) => String(a[clave] ?? "") === String(b[clave] ?? ""));
@@ -60,9 +64,11 @@ function camposDesde(dispositivo, conectado) {
     carpeta: conectado ? dispositivo.ftpCarpeta ?? "" : "",
     horaEnvio: conectado ? dispositivo.ftpHoraEnvio ?? "" : "",
     minutoEnvio: conectado ? dispositivo.ftpMinutoEnvio ?? "" : "",
-    // Igual que SMS: el tipo de mensaje no se guarda ni se muestra
-    // pre-seleccionado -- es solo para elegir y disparar el envío
-    // simulado (ver enviarFtp). Siempre arranca en blanco.
+    // A propósito NO se recuerda ni se pre-selecciona: en el Interrogador
+    // Kinco no había botón de enviar -- teclear 1 o 3 en ese campo YA
+    // disparaba el envío (por eso la UTD lo devuelve a 0 después). Que
+    // quede "seteado" en la app se presta a un envío por accidente.
+    // Siempre arranca en blanco y se limpia después de enviar.
     tipoMensaje: "",
   };
 }
@@ -99,7 +105,14 @@ export function FichaFtp({ dispositivo, conectado }) {
       return;
     }
     ultimoGuardadoRef.current = null;
-    setCampos(fresco);
+    // Elegir el tipo no cuenta como "editando" (ver actualizarCampo), así
+    // que este refresco (~10s) no se frena: sin conservar lo elegido, lo
+    // dejaba vacío mientras el técnico esperaba a GSM/GPRS y el botón de
+    // enviar desaparecía. Solo dura en pantalla; nunca se guarda.
+    setCampos((prev) => ({
+      ...fresco,
+      tipoMensaje: conectado ? prev.tipoMensaje : "",
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispositivo, conectado, editando]);
 
@@ -112,7 +125,8 @@ export function FichaFtp({ dispositivo, conectado }) {
   // cualquier texto (no siempre es una IP en forma estricta), así que el
   // campo solo respeta el largo máximo real y muestra/guarda lo que haya.
   const faltanCampos = campos.ipServidor === "" || campos.usuario === "" || campos.contrasena === "" || campos.carpeta === "";
-  const hayErrores = faltanCampos;
+  const camposVaciados = camposQueSeVacian(campos, camposDesde(dispositivo, conectado), camposTocados);
+  const hayErrores = faltanCampos || camposVaciados.size > 0;
 
   // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
   // formulario) -- antes esto comparaba `campos` contra `dispositivo`
@@ -133,7 +147,8 @@ export function FichaFtp({ dispositivo, conectado }) {
   // camposDesde/guardar), es solo el selector del envío puntual, así que
   // nunca cuenta como "cambio sin guardar".
   const esModificado = (clave) => camposTocados.has(clave);
-  const claseCampo = (clave) => (esModificado(clave) ? "campo-modificado" : undefined);
+  const claseCampo = (clave) =>
+    [esModificado(clave) && "campo-modificado", camposVaciados.has(clave) && "campo-invalido"].filter(Boolean).join(" ") || undefined;
 
   const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
@@ -146,6 +161,13 @@ export function FichaFtp({ dispositivo, conectado }) {
     (clave) => !esModificado(clave)
   );
   const puedeEnviar = tipoMensajeValido && configuracionGuardada && !hayErrores;
+
+  // Mismo criterio que FichaSms: el archivo sale por el Mobicon (GSM/GPRS),
+  // así que con esas tarjetas en rojo "orden confirmada" no significa que
+  // haya salido -- casi seguro no salió. Se deshabilita el envío hasta que
+  // las dos digan "Conectado".
+  const radiosListos =
+    estadoAlarma(alarmas, "gsmConectado") === "ok" && estadoAlarma(alarmas, "gprsConectado") === "ok";
 
   function actualizarCampo(campo, valor) {
     // "tipoMensaje" queda afuera a propósito (ver comentario junto a
@@ -267,8 +289,8 @@ export function FichaFtp({ dispositivo, conectado }) {
         carpeta: campos.carpeta || null,
         horaEnvio: campos.horaEnvio || null,
         minutoEnvio: campos.minutoEnvio || null,
-        // Igual que SMS: el tipo de mensaje no se persiste, solo dispara el
-        // envío simulado (ver enviarFtp).
+        // El tipo de mensaje no se persiste (ver camposDesde): solo sirve
+        // para el envío puntual.
         tipoMensaje: null,
         // Le dice al backend exactamente qué reescribir en el equipo -- ver
         // comentario grande junto a esModificado sobre por qué ya no se
@@ -407,6 +429,7 @@ export function FichaFtp({ dispositivo, conectado }) {
             </div>
             <span>{t("comun.hrs")}</span>
           </div>
+          {(camposVaciados.has("horaEnvio") || camposVaciados.has("minutoEnvio")) && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label className="campo-ancho">
           {t("ftp.tipoMensaje")}
@@ -415,7 +438,12 @@ export function FichaFtp({ dispositivo, conectado }) {
               value={campos.tipoMensaje}
               className={campos.tipoMensaje === "" ? "select-placeholder" : undefined}
               disabled={guardando || enviando}
-              onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}
+              onChange={(e) => {
+              actualizarCampo("tipoMensaje", e.target.value);
+              // Soltar el foco: el borde azul de :focus se ve igual que el
+              // de "campo modificado" y hacía pensar que esto se guarda.
+              e.target.blur();
+            }}
             >
               <option value="">{t("comun.leyendaTipoMensaje")}</option>
               <option value="1">{t("comun.tipoUv")}</option>
@@ -425,7 +453,8 @@ export function FichaFtp({ dispositivo, conectado }) {
               <button
                 type="button"
                 className="ficha-sitio-guardar"
-                disabled={guardando}
+                disabled={guardando || !radiosListos || !conectado}
+                title={!radiosListos ? t("ftp.esperandoGsmGprs") : undefined}
                 onClick={enviarFtp}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -458,7 +487,7 @@ export function FichaFtp({ dispositivo, conectado }) {
         <button
           type="submit"
           className="ficha-sitio-guardar"
-          disabled={guardando || enviando || hayErrores}
+          disabled={guardando || enviando || hayErrores || !conectado}
           title={!guardando && faltanCampos ? t("ftp.completaCampos") : undefined}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -8,6 +8,52 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localho
 // mientras espera).
 export const api = axios.create({ baseURL: API_BASE_URL, timeout: 8000 });
 
+// Token de la sesión que abre validarPin (ver SesionVerificacion en el
+// backend). Va en cada pedido: sin él, el backend rechaza las escrituras y
+// no devuelve la contraseña. sessionStorage y no una variable: sobrevive a
+// recargar la ventana, pero no pasa a otro navegador al que alguien le
+// copie la dirección http://127.0.0.1:5136/panel.
+const CLAVE_TOKEN_SESION = "sesionUtd";
+const ENCABEZADO_SESION = "X-Sesion-Utd";
+export const EVENTO_SESION_VENCIDA = "sesion-utd-vencida";
+
+function leerTokenSesion() {
+  return sessionStorage.getItem(CLAVE_TOKEN_SESION);
+}
+
+function olvidarTokenSesion() {
+  sessionStorage.removeItem(CLAVE_TOKEN_SESION);
+}
+
+api.interceptors.request.use((config) => {
+  const token = leerTokenSesion();
+  if (token) {
+    config.headers[ENCABEZADO_SESION] = token;
+  }
+  return config;
+});
+
+// El backend cierra la sesión por su cuenta (equipo perdido, app
+// reiniciada): cualquier pedido rechazado por eso avisa al panel para que
+// vuelva a la pantalla de sitio y pida la contraseña de nuevo.
+api.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401 && error.response?.data?.motivo === "sin_sesion") {
+    olvidarTokenSesion();
+    window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA));
+  }
+  return Promise.reject(error);
+});
+
+// true si hay una sesión vigente en el backend (no basta con tener un
+// token guardado: puede ser de antes de reiniciar la app).
+export function verificarSesion() {
+  if (!leerTokenSesion()) return Promise.resolve(false);
+  return api
+    .get("/api/verificacion/estado")
+    .then(() => true)
+    .catch(() => false);
+}
+
 export function getDispositivos() {
   return api.get("/api/dispositivos").then((res) => res.data);
 }
@@ -105,15 +151,15 @@ export function actualizarConexion(dispositivoId, datos) {
 // -- no por dispositivoId -- para que viaje con el equipo físico en vez de
 // quedar atado a la notebook que lo configuró primero. Puramente local,
 // sin ninguna escritura Modbus detrás.
-export function getNombrePozo(nsm) {
+export function getNombrePozo(nsut) {
   return api
-    .get(`/api/nombrespozo/${encodeURIComponent(nsm)}`)
+    .get(`/api/nombrespozo/${encodeURIComponent(nsut)}`)
     .then((res) => res.data.nombre)
     .catch(() => null);
 }
 
-export function guardarNombrePozo(nsm, nombre) {
-  return api.put(`/api/nombrespozo/${encodeURIComponent(nsm)}`, { nombre });
+export function guardarNombrePozo(nsut, nombre) {
+  return api.put(`/api/nombrespozo/${encodeURIComponent(nsut)}`, { nombre });
 }
 
 // Puertos COM que Windows ve conectados ahora -- respaldo manual si la
@@ -145,7 +191,10 @@ const TIMEOUT_VALIDAR_PIN = 20000;
 export function validarPin(pin) {
   return api
     .post("/api/verificacion/validar", { pin }, { timeout: TIMEOUT_VALIDAR_PIN })
-    .then(() => ({ ok: true }))
+    .then((res) => {
+      sessionStorage.setItem(CLAVE_TOKEN_SESION, res.data.token);
+      return { ok: true };
+    })
     .catch((error) => ({
       ok: false,
       motivo: error.response?.data?.motivo ?? (error.response ? "incorrecto" : "conexion"),
@@ -157,7 +206,10 @@ export function validarPin(pin) {
 // pantalla de inicio -- best-effort, nunca bloquea la navegación si falla
 // (el backend igual lo suelta como respaldo al cerrar la app).
 export function salirDeSesion() {
-  return api.post("/api/verificacion/salir").catch(() => {});
+  return api
+    .post("/api/verificacion/salir")
+    .catch(() => {})
+    .finally(olvidarTokenSesion);
 }
 
 // Coincide con el orden del enum TipoTablaModbus en el backend.

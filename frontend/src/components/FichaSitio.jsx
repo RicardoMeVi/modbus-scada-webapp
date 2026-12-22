@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { actualizarDatosSitio } from "../api";
+import { camposQueSeVacian } from "../config/camposVacios";
 import { Toast } from "./Toast";
 import { BotonCopiar } from "./BotonCopiar";
 import { IconoSeccion } from "./icons/IconoSeccion";
@@ -9,6 +10,7 @@ import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext"
 // RFC mexicano: 3-4 letras (persona moral/física) + 6 dígitos (fecha) + 3
 // caracteres de homoclave = 12 o 13 caracteres en total.
 const RFC_REGEX = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
+const MAX_UNIDAD_VERIFICACION = 65535;
 
 const CLAVES_CAMPOS = [
   "nsm", "nsue", "nsut", "rfc", "unidadVerificacion", "contrasenaUtd", "latitud", "longitud",
@@ -107,7 +109,17 @@ export function FichaSitio({ dispositivo, conectado }) {
   const longitudNum = campos.longitud === "" ? null : Number(campos.longitud);
   const longitudInvalida = longitudNum !== null && (longitudNum < -180 || longitudNum > 180);
 
-  const hayErrores = rfcInvalido || latitudInvalida || longitudInvalida;
+  // Unidad de Verificación: en la UTD es UN registro de 16 bits (RW120,
+  // manual: "16 bits"), no un string -- solo cabe un número de 0 a 65535.
+  // Antes aceptaba cualquier texto y el guardado fallaba sin decir por qué
+  // (ushort.Parse en el backend). Por eso parecía un límite de "4
+  // caracteres": todo número de 4 dígitos cabe, de 5 solo hasta 65535.
+  const unidadVerificacionInvalida =
+    campos.unidadVerificacion !== "" && Number(campos.unidadVerificacion) > MAX_UNIDAD_VERIFICACION;
+
+  const camposVaciados = camposQueSeVacian(campos, camposDesde(dispositivo, conectado), camposTocados);
+  const hayErrores =
+    rfcInvalido || latitudInvalida || longitudInvalida || unidadVerificacionInvalida || camposVaciados.size > 0;
 
   // Para resaltar SOLO el/los campo(s) realmente tocados (no todo el
   // formulario) -- antes esto comparaba `campos` contra `dispositivo`
@@ -126,7 +138,7 @@ export function FichaSitio({ dispositivo, conectado }) {
   // no para de cambiar solo.
   const esModificado = (clave) => camposTocados.has(clave);
   const claseCampo = (clave, ...otras) =>
-    [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
+    [esModificado(clave) && "campo-modificado", camposVaciados.has(clave) && "campo-invalido", ...otras].filter(Boolean).join(" ") || undefined;
 
   function actualizarCampo(campo, valor) {
     setEditando(true);
@@ -218,6 +230,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             />
             <BotonCopiar valor={campos.nsm} />
           </div>
+          {camposVaciados.has("nsm") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.rfc")}
@@ -234,6 +247,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             <BotonCopiar valor={campos.rfc} />
           </div>
           {rfcInvalido && <span className="campo-error">{t("datosSitio.rfcInvalido")}</span>}
+          {camposVaciados.has("rfc") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.nsue")}
@@ -249,6 +263,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             />
             <BotonCopiar valor={campos.nsue} />
           </div>
+          {camposVaciados.has("nsue") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.unidadVerificacion")}
@@ -258,12 +273,18 @@ export function FichaSitio({ dispositivo, conectado }) {
             </span>
             <input
               value={campos.unidadVerificacion}
-              className={claseCampo("unidadVerificacion")}
+              inputMode="numeric"
+              className={claseCampo("unidadVerificacion", unidadVerificacionInvalida && "campo-invalido")}
               disabled={guardando}
-              onChange={(e) => actualizarCampo("unidadVerificacion", e.target.value)}
+              // Solo dígitos, máximo 5 (65535 es el tope de 16 bits).
+              onChange={(e) => actualizarCampo("unidadVerificacion", e.target.value.replace(/\D/g, "").slice(0, 5))}
             />
             <BotonCopiar valor={campos.unidadVerificacion} />
           </div>
+          {unidadVerificacionInvalida && (
+            <span className="campo-error">{t("datosSitio.unidadVerificacionInvalida")}</span>
+          )}
+          {camposVaciados.has("unidadVerificacion") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.nsut")}
@@ -279,6 +300,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             />
             <BotonCopiar valor={campos.nsut} />
           </div>
+          {camposVaciados.has("nsut") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.contrasenaUtd")}
@@ -317,6 +339,7 @@ export function FichaSitio({ dispositivo, conectado }) {
               <BotonCopiar valor={campos.contrasenaUtd} />
             </div>
           </div>
+          {camposVaciados.has("contrasenaUtd") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.latitud")}
@@ -335,6 +358,7 @@ export function FichaSitio({ dispositivo, conectado }) {
             <BotonCopiar valor={campos.latitud} />
           </div>
           {latitudInvalida && <span className="campo-error">{t("datosSitio.latitudInvalida")}</span>}
+          {camposVaciados.has("latitud") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
         <label>
           {t("datosSitio.longitud")}
@@ -353,11 +377,12 @@ export function FichaSitio({ dispositivo, conectado }) {
             <BotonCopiar valor={campos.longitud} />
           </div>
           {longitudInvalida && <span className="campo-error">{t("datosSitio.longitudInvalida")}</span>}
+          {camposVaciados.has("longitud") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
       </div>
 
       <div className="ficha-sitio-acciones">
-        <button type="submit" className="ficha-sitio-guardar" disabled={guardando || hayErrores}>
+        <button type="submit" className="ficha-sitio-guardar" disabled={guardando || hayErrores || !conectado}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M20 6 9 17l-5-5" />
           </svg>

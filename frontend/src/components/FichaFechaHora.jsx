@@ -61,7 +61,7 @@ function diasEnMes(anio, mes) {
 // misma tanda -- esto los junta en una sola sesión, más parecido al flujo
 // físico real (ver RealModbusWriter.EntrarModoEdicionFechaHoraAsync/
 // GuardarFechaHoraAsync).
-export function FichaFechaHora({ registros, lecturas }) {
+export function FichaFechaHora({ registros, lecturas, conectado }) {
   const { t } = useTranslation();
   const registroPorNombre = Object.fromEntries(registros.map((r) => [r.nombre, r]));
   const dispositivoId = registros[0]?.dispositivoId;
@@ -306,7 +306,7 @@ export function FichaFechaHora({ registros, lecturas }) {
           type="button"
           className="ficha-sitio-guardar"
           onClick={editando ? guardar : modificar}
-          disabled={guardando || (editando && hayErrores)}
+          disabled={guardando || (editando && hayErrores) || !conectado}
           title={editando && hayErrores ? t("fechaHora.diaInvalido") : undefined}
         >
           {guardando ? t("comun.guardando") : editando ? t("comun.guardar") : t("comun.modificar")}

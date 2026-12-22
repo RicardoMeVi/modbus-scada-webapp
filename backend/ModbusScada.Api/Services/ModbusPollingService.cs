@@ -20,6 +20,7 @@ public class ModbusPollingService : BackgroundService
     private readonly ILogger<ModbusPollingService> _logger;
     private readonly IModbusConnectionFactory _connectionFactory;
     private readonly IPuertoSerialDetector _puertoDetector;
+    private readonly EstadoConexionEquipo _estadoConexion;
     private readonly ModbusFactory _modbusFactory = new();
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2.5);
 
@@ -70,13 +71,15 @@ public class ModbusPollingService : BackgroundService
         IHubContext<ModbusHub> hubContext,
         ILogger<ModbusPollingService> logger,
         IModbusConnectionFactory connectionFactory,
-        IPuertoSerialDetector puertoDetector)
+        IPuertoSerialDetector puertoDetector,
+        EstadoConexionEquipo estadoConexion)
     {
         _scopeFactory = scopeFactory;
         _hubContext = hubContext;
         _logger = logger;
         _connectionFactory = connectionFactory;
         _puertoDetector = puertoDetector;
+        _estadoConexion = estadoConexion;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -147,15 +150,23 @@ public class ModbusPollingService : BackgroundService
             return; // todavía sin puerto -- se vuelve a intentar el próximo ciclo
         }
 
-        var master = _connectionFactory.ObtenerMasterRtu(dispositivo);
-
         try
         {
             using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, stoppingToken);
+            // Adentro del candado: pedido antes, este ciclo podía quedarse
+            // esperando con un master que la detección de puerto cerró
+            // mientras tanto (o abrir el COM justo mientras la detección
+            // intentaba probarlo), y fallaba un ciclo de más al reconectar.
+            var master = _connectionFactory.ObtenerMasterRtu(dispositivo);
             await LeerYPublicarRegistrosAsync(db, dispositivo, master, leerConfigSitio, stoppingToken);
+            _estadoConexion.ReportarExito(dispositivo.Id);
         }
         catch
         {
+            // Mientras este ciclo tiene el bus, el latido de
+            // MonitorConexionEquipoService se salta -- por eso este ciclo
+            // también cuenta para detectar la desconexión.
+            _estadoConexion.ReportarFalla(dispositivo.Id);
             _connectionFactory.CerrarConexionRtu(dispositivo.PuertoSerial!);
             throw;
         }
@@ -172,14 +183,29 @@ public class ModbusPollingService : BackgroundService
     // y ahí adentro va manualmente a "Conexión" a hacer exactamente esto.
     // Se persiste apenas se encuentra, así que los ciclos siguientes
     // conectan directo sin volver a probar puerto por puerto.
+    //
+    // También cuando el puerto guardado ya no existe: si el técnico conecta
+    // el adaptador en otra entrada USB, Windows le asigna otro COM (ej.
+    // COM11 -> COM12) y antes la app se quedaba insistiendo con el viejo
+    // para siempre, hasta que alguien entrara a "Conexión" a detectarlo.
+    // Ahora se vuelve a buscar sola (rápido: sin los puertos Bluetooth, ver
+    // PuertoSerialDetector).
     private async Task<bool> AsegurarPuertoSerialAsync(AppDbContext db, Dispositivo dispositivo, CancellationToken stoppingToken)
     {
-        if (!string.IsNullOrEmpty(dispositivo.PuertoSerial))
+        var puertoGuardado = dispositivo.PuertoSerial;
+        if (!string.IsNullOrEmpty(puertoGuardado)
+            && _puertoDetector.ListarPuertosDisponibles().Contains(puertoGuardado, StringComparer.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        var encontrado = await _puertoDetector.DetectarAsync(dispositivo.SlaveId, stoppingToken);
+        string? encontrado;
+        using (await _connectionFactory.BloquearAsync(dispositivo.Id, stoppingToken))
+        {
+            _connectionFactory.CerrarTodasLasConexionesRtu(); // ver CerrarTodasLasConexionesRtu
+            encontrado = await _puertoDetector.DetectarAsync(dispositivo.SlaveId, puertoGuardado, stoppingToken);
+        }
+
         if (encontrado is null)
         {
             _logger.LogDebug("Enlace automático: todavía no se encontró ningún puerto que responda para {Nombre}.", dispositivo.Nombre);
@@ -188,7 +214,8 @@ public class ModbusPollingService : BackgroundService
 
         dispositivo.PuertoSerial = encontrado;
         await db.SaveChangesAsync(stoppingToken);
-        _logger.LogInformation("Enlace automático: {Nombre} quedó pareado con {Puerto} sin intervención manual.", dispositivo.Nombre, encontrado);
+        _logger.LogInformation("Enlace automático: {Nombre} quedó pareado con {Puerto} (antes: {Anterior}) sin intervención manual.",
+            dispositivo.Nombre, encontrado, puertoGuardado ?? "ninguno");
         return true;
     }
 
@@ -261,6 +288,30 @@ public class ModbusPollingService : BackgroundService
         // que también lo toma para la sesión de escritura -- confirmado con
         // hardware real: con el equipo desconectado, validar PIN quedaba
         // esperando más de 60s detrás de estos ciclos).
+        // Sin reintentos en todo el ciclo: si el equipo no contesta, cada
+        // lectura falla en ~1s (un timeout) en vez de ~4s (los 3 reintentos
+        // por defecto de NModbus). Mientras este ciclo tiene el bus, el
+        // latido (MonitorConexionEquipoService) no puede entrar -- con
+        // reintentos, desconectar el cable justo durante la relectura de
+        // "Datos del sitio" (~16 campos) lo dejaba ocupado ~60s y la app
+        // tardaba eso en darse cuenta. Un glitch suelto solo pierde esa
+        // lectura; el siguiente ciclo llega 2.5s después.
+        var reintentosAntes = master.Transport.Retries;
+        master.Transport.Retries = 0;
+        try
+        {
+            await LeerYPublicarRegistrosPrincipalesAsync(db, dispositivo, master, stoppingToken);
+            await LeerRestoDelCicloAsync(db, dispositivo, master, leerConfigSitio, stoppingToken);
+        }
+        finally
+        {
+            master.Transport.Retries = reintentosAntes;
+        }
+    }
+
+    private async Task LeerYPublicarRegistrosPrincipalesAsync(
+        AppDbContext db, Dispositivo dispositivo, IModbusMaster master, CancellationToken stoppingToken)
+    {
         foreach (var registro in dispositivo.Registros)
         {
             double valor = await LeerRegistroAsync(master, dispositivo.SlaveId, registro);
@@ -300,7 +351,11 @@ public class ModbusPollingService : BackgroundService
                     Timestamp = DateTime.UtcNow
                 }, stoppingToken);
         }
+    }
 
+    private async Task LeerRestoDelCicloAsync(
+        AppDbContext db, Dispositivo dispositivo, IModbusMaster master, bool leerConfigSitio, CancellationToken stoppingToken)
+    {
         // Ver el comentario grande junto a _escogerFechaHoraInicializado
         // más arriba. Va DESPUÉS del foreach de arriba a propósito -- ahí ya
         // sabemos que el equipo responde de verdad (si estuviera

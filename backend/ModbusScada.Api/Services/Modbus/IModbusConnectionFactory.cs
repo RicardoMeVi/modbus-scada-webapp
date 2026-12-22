@@ -20,6 +20,13 @@ public interface IModbusConnectionFactory
     // reabra desde cero en vez de seguir usando un master en mal estado.
     void CerrarConexionRtu(string puertoSerial);
 
+    // Cierra TODOS los puertos que la app tenga abiertos. Lo usa la
+    // detección de puerto: si quedó abierto un COM que ya no es el guardado
+    // (ej. el técnico guardó otro puerto a mano), la detección no puede
+    // abrirlo para probarlo -- Windows le niega el acceso -- y respondía
+    // "no encontrado" al instante aunque la UTD estuviera justo ahí.
+    void CerrarTodasLasConexionesRtu();
+
     // Serializa TODO acceso Modbus a un dispositivo (RTU o TCP) entre el
     // sondeo de fondo (ModbusPollingService, cada 5s) y cualquier
     // escritura que llegue por HTTP en el medio (Guardar de Datos del

@@ -1,24 +1,22 @@
 namespace ModbusScada.Api.Models;
 
-// Nombre "amigable" de un pozo (ej. "Pozo 4 - Col. Reforma"), separado de
-// Dispositivo.Nombre a propósito: Dispositivo vive en ESTA notebook/base
-// local, pero una misma notebook de campo configura varios pozos distintos
-// a lo largo del tiempo, reconectando el mismo cable a UTDs físicas
-// distintas una por una -- si el nombre viviera solo en Dispositivo, cada
-// pozo nuevo pisaría el nombre del anterior, y otra notebook que se conecte
-// más adelante al mismo pozo no tendría forma de saber cómo se llama.
+// Nombre "amigable" del aprovechamiento (ej. "Pozo 4 - Col. Reforma").
+// Metadato puramente local: la UTD no tiene un registro libre para
+// guardarlo (ver documentacion/Especificaciones_Interrogador.pdf), así que
+// vive en la base de esta notebook. Con otra notebook sale en blanco --
+// aceptado así en la reunión donde se definió el campo.
 //
-// Acá se usa Nsm como clave en cambio: es un identificador que SÍ viaja con
-// el equipo físico (registro Modbus real, ver SiteRegisterMap), así que
-// cualquier notebook que lea el NSM de un pozo puede buscar/guardar su
-// nombre acá sin depender de qué instalación lo escribió primero. No se
-// usa ningún registro Modbus nuevo para el nombre en sí -- la especificación
-// real del Interrogador portátil no tiene uno libre (ver
-// documentacion/Especificaciones_Interrogador.pdf, mapa de variables
-// completo), así que el nombre queda como metadato puramente local,
-// indexado por el NSM que sí es real.
+// Se indexa por el NSUT (Número de Serie de la Unidad de Transmisión,
+// registro 77, ver SiteRegisterMap) del equipo conectado, no por
+// Dispositivo.Id: una misma notebook configura varios pozos reconectando el
+// cable a UTDs distintas, y cada uno tiene que mostrar su propio nombre (o
+// el genérico si es nuevo). Es lo acordado: asociar el nombre al número de
+// serie de la UTD, que es la que queda fija en el pozo (el medidor, NSM, se
+// puede reemplazar; la Unidad de Verificación se puede repetir entre
+// pozos). Si el técnico cambia el NSUT desde la app, el nombre se mueve al
+// nuevo (ver DispositivosController.ActualizarDatosSitio).
 public class NombrePozo
 {
-    public string Nsm { get; set; } = string.Empty;
+    public string Nsut { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
 }

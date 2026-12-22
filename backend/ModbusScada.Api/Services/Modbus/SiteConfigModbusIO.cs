@@ -590,6 +590,14 @@ public static class SiteConfigModbusIO
                 await LeerCampoAsync(master, dispositivo, campo);
                 huboExito = true;
             }
+            catch (TimeoutException)
+            {
+                // La UTD no contesta (cable desconectado): no tiene sentido
+                // seguir agotando el timeout de cada campo que falta. Se
+                // corta acá para que el sondeo reporte la falla y suelte el
+                // bus enseguida (ver ModbusPollingService/EstadoConexionEquipo).
+                throw;
+            }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "No se pudo leer '{Campo}' (dirección {Direccion}) del dispositivo {Nombre}",

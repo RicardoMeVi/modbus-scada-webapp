@@ -14,6 +14,11 @@ export function useModbusHub() {
   // llega unos segundos después del toast de éxito, así que es un aviso aparte,
   // no algo que reemplace ese toast.
   const [avisoNoSostenido, setAvisoNoSostenido] = useState(null);
+  // Conectado/desconectado del EQUIPO por dispositivo, calculado en el
+  // backend (latido cada 500 ms + puerto COM presente, ver
+  // EstadoConexionEquipo.cs) -- llega en el momento del cambio, en vez de
+  // deducirlo acá esperando ~7s sin lecturas. Vacío = todavía sin dato.
+  const [estadoEquipo, setEstadoEquipo] = useState({});
   const connectionRef = useRef(null);
 
   useEffect(() => {
@@ -35,9 +40,23 @@ export function useModbusHub() {
       setAvisoNoSostenido(aviso);
     });
 
-    connection.onreconnecting(() => setConectado(false));
+    connection.on("estadoEquipo", (estado) => {
+      const id = estado.dispositivoId ?? estado.DispositivoId;
+      const conectadoEquipo = estado.conectado ?? estado.Conectado;
+      setEstadoEquipo((prev) => (prev[id] === conectadoEquipo ? prev : { ...prev, [id]: conectadoEquipo }));
+    });
+
+    // Sin conexión con el backend tampoco se sabe nada del equipo: se
+    // olvida el último estado conocido en vez de seguir mostrándolo.
+    connection.onreconnecting(() => {
+      setConectado(false);
+      setEstadoEquipo({});
+    });
     connection.onreconnected(() => setConectado(true));
-    connection.onclose(() => setConectado(false));
+    connection.onclose(() => {
+      setConectado(false);
+      setEstadoEquipo({});
+    });
 
     function iniciar() {
       connection
@@ -66,5 +85,11 @@ export function useModbusHub() {
     };
   }, []);
 
-  return { lecturas, conectado, avisoNoSostenido, limpiarAvisoNoSostenido: () => setAvisoNoSostenido(null) };
+  return {
+    lecturas,
+    conectado,
+    estadoEquipo,
+    avisoNoSostenido,
+    limpiarAvisoNoSostenido: () => setAvisoNoSostenido(null),
+  };
 }

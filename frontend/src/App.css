@@ -1275,20 +1275,25 @@ input::-ms-clear {
   opacity: 0.5;
 }
 
-.nombre-pozo-editable:hover svg {
+/* El lápiz solo aparece al pasar el cursor (o al llegar con Tab): siempre
+   visible distraía del nombre. El ícono "Opcional" del modo edición
+   (.editando) no entra acá, ese se sigue viendo siempre. */
+.nombre-pozo-editable:not(.editando) svg {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.nombre-pozo-editable:not(.editando):hover svg,
+.nombre-pozo-editable:not(.editando):focus-visible svg {
   opacity: 1;
 }
 
-.nombre-pozo-editable.sin-nsm {
+.nombre-pozo-editable.sin-nsut {
   cursor: default;
   color: var(--text);
 }
 
-.nombre-pozo-editable.sin-nsm svg {
-  opacity: 0.3;
-}
-
-.nombre-pozo-editable.sin-nsm:hover svg {
+.nombre-pozo-editable.sin-nsut:hover svg {
   opacity: 0.3;
 }
 

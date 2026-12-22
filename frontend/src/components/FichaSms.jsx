@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { actualizarSms, enviarSms as enviarSmsApi } from "../api";
+import { camposQueSeVacian } from "../config/camposVacios";
 import { Toast } from "./Toast";
 import { IconoSeccion } from "./icons/IconoSeccion";
 import { EstadoTarjeta } from "./EstadoTarjeta";
 import { useAlarmas, estadoAlarma } from "../hooks/useAlarmas";
 import { useAvisarCambiosSinGuardar } from "../context/CambiosSinGuardarContext";
 
-const CLAVES_CAMPOS = ["numero", "horaEnvio", "minutoEnvio", "tipoMensaje"];
+// Sin "tipoMensaje": nunca viene del equipo ni de la base (ver camposDesde).
+const CLAVES_CAMPOS = ["numero", "horaEnvio", "minutoEnvio"];
 
 function camposDesde(dispositivo, conectado) {
   return {
     numero: conectado ? dispositivo.smsNumero ?? "" : "",
     horaEnvio: conectado ? dispositivo.smsHoraEnvio ?? "" : "",
     minutoEnvio: conectado ? dispositivo.smsMinutoEnvio ?? "" : "",
-    tipoMensaje: conectado && dispositivo.smsTipoMensaje ? String(dispositivo.smsTipoMensaje) : "",
+    // Igual que FTP, a propósito NO se recuerda ni se pre-selecciona: en el
+    // Interrogador Kinco teclear 1 o 3 en este campo YA disparaba el envío
+    // (la UTD lo devuelve a 0 después). Que quede "seteado" en la app se
+    // presta a un envío por accidente. Arranca en blanco y se limpia
+    // después de enviar.
+    tipoMensaje: "",
   };
 }
 
@@ -67,7 +74,10 @@ export function FichaSms({ dispositivo, conectado }) {
       return;
     }
     ultimoGuardadoRef.current = null;
-    setCampos(fresco);
+    // Elegir el tipo no cuenta como "editando" (ver actualizarCampo), así
+    // que este refresco (~10s) no se frena: conservar lo elegido para que
+    // no se borre mientras se espera a GSM/GPRS. Solo dura en pantalla.
+    setCampos((prev) => ({ ...fresco, tipoMensaje: conectado ? prev.tipoMensaje : "" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispositivo, conectado, editando]);
 
@@ -86,9 +96,10 @@ export function FichaSms({ dispositivo, conectado }) {
   // viejo) ese campo de más, sumando un punto de falla al guardado
   // todo-o-nada. Por eso ahora se lleva un registro explícito de qué tocó
   // el técnico, no un diff contra algo que no para de cambiar solo.
+  const camposVaciados = camposQueSeVacian(campos, camposDesde(dispositivo, conectado), camposTocados);
   const esModificado = (clave) => camposTocados.has(clave);
   const claseCampo = (clave, ...otras) =>
-    [esModificado(clave) && "campo-modificado", ...otras].filter(Boolean).join(" ") || undefined;
+    [esModificado(clave) && "campo-modificado", camposVaciados.has(clave) && "campo-invalido", ...otras].filter(Boolean).join(" ") || undefined;
 
   const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
@@ -112,8 +123,13 @@ export function FichaSms({ dispositivo, conectado }) {
   const radiosListos = gsmConectado && gprsConectado;
 
   function actualizarCampo(campo, valor) {
-    setEditando(true);
-    setCamposTocados((prev) => (prev.has(campo) ? prev : new Set(prev).add(campo)));
+    // "tipoMensaje" no es configuración (no se guarda, solo dice qué
+    // mandar en este envío): no se resalta como modificado, no habilita
+    // "Guardar" ni dispara el aviso de cambios sin guardar. Igual que FTP.
+    if (campo !== "tipoMensaje") {
+      setEditando(true);
+      setCamposTocados((prev) => (prev.has(campo) ? prev : new Set(prev).add(campo)));
+    }
     setEstado(null);
     setCampos((prev) => ({ ...prev, [campo]: valor }));
   }
@@ -150,7 +166,8 @@ export function FichaSms({ dispositivo, conectado }) {
       numero: campos.numero || null,
       horaEnvio: campos.horaEnvio === "" ? null : Number(campos.horaEnvio),
       minutoEnvio: campos.minutoEnvio === "" ? null : Number(campos.minutoEnvio),
-      tipoMensaje: campos.tipoMensaje === "" ? null : Number(campos.tipoMensaje),
+      // El tipo de mensaje no se persiste (ver camposDesde).
+      tipoMensaje: null,
       // Le dice al backend exactamente qué reescribir en el equipo -- ver
       // comentario grande junto a esModificado sobre por qué ya no se
       // adivina comparando contra la base.
@@ -168,7 +185,7 @@ export function FichaSms({ dispositivo, conectado }) {
   // real del pulso al equipo, no un tiempo inventado.
   //
   // "Guardar y enviar" en uno solo: si hay cambios sin guardar (número
-  // editado, horario, tipo), los guarda primero -- así el botón de enviar
+  // editado, horario), los guarda primero -- así el botón de enviar
   // nunca dispara contra un número viejo, sin obligar a un clic aparte en
   // "Guardar" para el caso común de "armo un mensaje de prueba y lo mando".
   async function guardarYEnviar() {
@@ -185,6 +202,7 @@ export function FichaSms({ dispositivo, conectado }) {
       }
       await enviarSmsApi(dispositivo.id, Number(campos.tipoMensaje));
       setEstado("enviado");
+      setCampos((prev) => ({ ...prev, tipoMensaje: "" }));
     } catch {
       // Estado propio (no "error" a secas, ese es el de guardar() más
       // abajo) para poder mostrar un mensaje que diga "envío", no
@@ -227,6 +245,7 @@ export function FichaSms({ dispositivo, conectado }) {
             />
           </div>
           {numeroInvalido && <span className="campo-error">{t("sms.numeroInvalido")}</span>}
+          {camposVaciados.has("numero") && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
 
         <label className="campo-ancho">
@@ -267,6 +286,7 @@ export function FichaSms({ dispositivo, conectado }) {
             </div>
             <span>{t("comun.hrs")}</span>
           </div>
+          {(camposVaciados.has("horaEnvio") || camposVaciados.has("minutoEnvio")) && <span className="campo-error">{t("comun.campoVacio")}</span>}
         </label>
 
         <label className="campo-ancho">
@@ -275,7 +295,12 @@ export function FichaSms({ dispositivo, conectado }) {
             value={campos.tipoMensaje}
             className={claseCampo("tipoMensaje", campos.tipoMensaje === "" && "select-placeholder")}
             disabled={enviando || guardando}
-            onChange={(e) => actualizarCampo("tipoMensaje", e.target.value)}
+            onChange={(e) => {
+              actualizarCampo("tipoMensaje", e.target.value);
+              // Soltar el foco: el borde azul de :focus se ve igual que el
+              // de "campo modificado" y hacía pensar que esto se guarda.
+              e.target.blur();
+            }}
           >
             <option value="">{t("comun.leyendaTipoMensaje")}</option>
             <option value="1">{t("comun.tipoUv")}</option>
@@ -289,7 +314,7 @@ export function FichaSms({ dispositivo, conectado }) {
           <button
             type="button"
             className="ficha-sitio-guardar"
-            disabled={!envioCompleto || guardando || !radiosListos}
+            disabled={!envioCompleto || guardando || !radiosListos || !conectado || camposVaciados.size > 0}
             title={
               !envioCompleto
                 ? t("sms.completaCampos")
@@ -324,7 +349,7 @@ export function FichaSms({ dispositivo, conectado }) {
       </div>
 
       <div className="ficha-sitio-acciones">
-        <button type="submit" className="ficha-sitio-guardar" disabled={guardando || enviando || numeroInvalido}>
+        <button type="submit" className="ficha-sitio-guardar" disabled={guardando || enviando || numeroInvalido || !conectado || camposVaciados.size > 0}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M20 6 9 17l-5-5" />
           </svg>

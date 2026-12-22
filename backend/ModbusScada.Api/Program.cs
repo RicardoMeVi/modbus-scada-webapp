@@ -45,6 +45,11 @@ builder.Services.AddHostedService<HistorialPurgaService>();
 
 builder.Services.AddSingleton<IModbusConnectionFactory, ModbusConnectionFactory>();
 builder.Services.AddHostedService<ModbusPollingService>();
+// Detección rápida de "se perdió el equipo" (latido + puerto COM presente),
+// empujada a la pantalla por SignalR -- ver EstadoConexionEquipo.
+builder.Services.AddSingleton<SesionVerificacion>();
+builder.Services.AddSingleton<EstadoConexionEquipo>();
+builder.Services.AddHostedService<MonitorConexionEquipoService>();
 builder.Services.AddSingleton<IModbusWriter, RealModbusWriter>();
 builder.Services.AddSingleton<ISiteConfigWriter, RealSiteConfigWriter>();
 
@@ -156,9 +161,23 @@ void CrearTablasFaltantes(AppDbContext db)
         conexion.Open();
     }
 
+    // La primera versión de esta tabla usaba la Unidad de Verificación como
+    // llave (solo duró un día de pruebas); se cambió a NSUT. Si quedó esa
+    // versión, se descarta para crearla con la columna correcta.
+    using (var comandoInfo = conexion.CreateCommand())
+    {
+        comandoInfo.CommandText = "SELECT COUNT(*) FROM pragma_table_info('NombresAprovechamiento') WHERE name = 'UnidadVerificacion'";
+        if (Convert.ToInt64(comandoInfo.ExecuteScalar()) > 0)
+        {
+            using var comandoDrop = conexion.CreateCommand();
+            comandoDrop.CommandText = "DROP TABLE \"NombresAprovechamiento\"";
+            comandoDrop.ExecuteNonQuery();
+        }
+    }
+
     using var comando = conexion.CreateCommand();
     comando.CommandText =
-        "CREATE TABLE IF NOT EXISTS \"NombresPozo\" (\"Nsm\" TEXT NOT NULL CONSTRAINT \"PK_NombresPozo\" PRIMARY KEY, \"Nombre\" TEXT NOT NULL)";
+        "CREATE TABLE IF NOT EXISTS \"NombresAprovechamiento\" (\"Nsut\" TEXT NOT NULL CONSTRAINT \"PK_NombresAprovechamiento\" PRIMARY KEY, \"Nombre\" TEXT NOT NULL)";
     comando.ExecuteNonQuery();
 }
 

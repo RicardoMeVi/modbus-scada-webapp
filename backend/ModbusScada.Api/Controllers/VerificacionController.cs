@@ -13,12 +13,14 @@ public class VerificacionController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IModbusWriter _modbusWriter;
     private readonly ILogger<VerificacionController> _logger;
+    private readonly SesionVerificacion _sesion;
 
-    public VerificacionController(AppDbContext db, IModbusWriter modbusWriter, ILogger<VerificacionController> logger)
+    public VerificacionController(AppDbContext db, IModbusWriter modbusWriter, ILogger<VerificacionController> logger, SesionVerificacion sesion)
     {
         _db = db;
         _modbusWriter = modbusWriter;
         _logger = logger;
+        _sesion = sesion;
     }
 
     // El PIN de este modal es el mismo campo "Contraseña UTD" de "Datos del
@@ -81,7 +83,19 @@ public class VerificacionController : ControllerBase
             _ = IniciarSesionEscrituraEnSegundoPlanoAsync(dispositivo);
         }
 
-        return Ok();
+        // El token es lo que de verdad abre el panel y las escrituras (ver
+        // SesionVerificacion): sin él, entrar directo a /panel o llamar a
+        // la API no sirve de nada.
+        return Ok(new { token = _sesion.Iniciar() });
+    }
+
+    // El panel lo consulta al abrir: 200 si el token de la sesión sigue
+    // vigente, 401 si no (nunca validó, salió, se perdió el equipo o se
+    // reinició la app).
+    [HttpGet("estado")]
+    public IActionResult Estado()
+    {
+        return _sesion.EsValida(Request) ? Ok() : Unauthorized(new { motivo = "sin_sesion" });
     }
 
     private async Task IniciarSesionEscrituraEnSegundoPlanoAsync(Dispositivo dispositivo)
@@ -104,6 +118,8 @@ public class VerificacionController : ControllerBase
     [HttpPost("salir")]
     public async Task<IActionResult> Salir()
     {
+        _sesion.Terminar();
+
         var dispositivo = await _db.Dispositivos.FirstOrDefaultAsync();
         if (dispositivo is not null)
         {

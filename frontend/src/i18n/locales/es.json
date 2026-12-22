@@ -1,5 +1,6 @@
 {
   "comun": {
+    "campoVacio": "Este campo no puede quedar vacío.",
     "guardar": "Guardar",
     "guardando": "Guardando…",
     "modificar": "Modificar",
@@ -48,10 +49,10 @@
   },
   "aprovechamiento": {
     "placeholder": "Nombre del aprovechamiento",
-    "editar": "Editar nombre",
+    "editar": "Editar nombre (Opcional)",
     "opcional": "Opcional",
     "sinNombre": "UTD ICH PSI",
-    "sinNsm": "Hace falta un NSM confirmado del equipo para poder asignarle un nombre."
+    "sinNsut": "Hace falta capturar el NSUT (número de serie de la UTD) para poder asignarle un nombre."
   },
   "datosSitio": {
     "titulo": "Datos del sitio",
@@ -67,7 +68,8 @@
     "toastError": "No se pudo guardar: el equipo no confirmó la escritura. Revisa la conexión.",
     "rfcInvalido": "El RFC debe tener un formato válido (12-13 caracteres: letras, fecha y homoclave).",
     "latitudInvalida": "La latitud debe estar entre -90 y 90.",
-    "longitudInvalida": "La longitud debe estar entre -180 y 180."
+    "longitudInvalida": "La longitud debe estar entre -180 y 180.",
+    "unidadVerificacionInvalida": "Máximo 65535."
   },
   "conexion": {
     "titulo": "Conexión del equipo",
@@ -113,6 +115,7 @@
     "horaEnvioAutomatico": "Hora de envío automático",
     "tipoMensaje": "Tipo de mensaje",
     "enviarBoton": "Enviar mensaje",
+    "esperandoGsmGprs": "Espera a que el Mobicon conecte GSM y GPRS (tarjetas de abajo) antes de enviar.",
     "enviando": "Enviando",
     "completaCampos": "Completa la IP, usuario, contraseña y carpeta para poder guardar.",
     "toastOk": "Configuración de FTP guardada correctamente.",
@@ -192,6 +195,7 @@
     "noSeCargoSitio": "No se pudo cargar el sitio.",
     "buscandoSenal": "Buscando señal del equipo…",
     "sinConexion": "Sin conexión con el equipo",
+    "conexionPerdida": "Se perdió la conexión con el equipo. Vuelve a ingresar cuando se restablezca.",
     "configurarConexion": "Configurar conexión"
   },
   "reporte": {

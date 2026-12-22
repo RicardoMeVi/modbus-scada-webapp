@@ -32,21 +32,42 @@ public class DispositivosController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<Dispositivo>>> GetAll()
+    public async Task<ActionResult<List<Dispositivo>>> GetAll([FromServices] SesionVerificacion sesion)
     {
-        return await _db.Dispositivos.Include(d => d.Registros).ToListAsync();
+        var dispositivos = await _db.Dispositivos.AsNoTracking().Include(d => d.Registros).ToListAsync();
+        dispositivos.ForEach(d => OcultarContrasenaSinSesion(d, sesion));
+        return dispositivos;
     }
 
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<Dispositivo>> GetById(int id)
+    public async Task<ActionResult<Dispositivo>> GetById(int id, [FromServices] SesionVerificacion sesion)
     {
-        var dispositivo = await _db.Dispositivos.Include(d => d.Registros)
+        var dispositivo = await _db.Dispositivos.AsNoTracking().Include(d => d.Registros)
             .FirstOrDefaultAsync(d => d.Id == id);
 
-        return dispositivo is null ? NotFound() : dispositivo;
+        if (dispositivo is null)
+        {
+            return NotFound();
+        }
+
+        OcultarContrasenaSinSesion(dispositivo, sesion);
+        return dispositivo;
+    }
+
+    // Sin sesión abierta con la contraseña, la propia contraseña no sale:
+    // antes bastaba abrir /api/dispositivos en un navegador para leerla.
+    // AsNoTracking arriba: el cambio es solo en la respuesta, nunca llega a
+    // la base.
+    private void OcultarContrasenaSinSesion(Dispositivo dispositivo, SesionVerificacion sesion)
+    {
+        if (!sesion.EsValida(Request))
+        {
+            dispositivo.ContrasenaUtd = null;
+        }
     }
 
     [HttpPost]
+    [RequiereSesion]
     public async Task<ActionResult<Dispositivo>> Create(Dispositivo dispositivo)
     {
         _db.Dispositivos.Add(dispositivo);
@@ -60,6 +81,7 @@ public class DispositivosController : ControllerBase
     // SiteRegisterMap). Todo o nada: se escribe en el equipo ANTES de
     // persistir local; si el equipo no confirma, no se guarda nada.
     [HttpPut("{id:int}/datos-sitio")]
+    [RequiereSesion]
     public async Task<IActionResult> ActualizarDatosSitio(int id, [FromBody] DatosSitioRequest request)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(id);
@@ -79,6 +101,26 @@ public class DispositivosController : ControllerBase
         // abierto sin guardar.
         var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
 
+        // El NSUT es la llave del nombre del
+        // aprovechamiento (ver Models/NombrePozo.cs): si se cambia, el
+        // nombre se tiene que ir con él. Se toma el anterior antes de
+        // pisarlo.
+        var nsutAnterior = dispositivo.Nsut;
+
+        var vaciados = CamposQueSeVacian(dispositivo, camposModificados,
+            (nameof(Dispositivo.Nsm), request.Nsm),
+            (nameof(Dispositivo.Nsue), request.Nsue),
+            (nameof(Dispositivo.Nsut), request.Nsut),
+            (nameof(Dispositivo.Rfc), request.Rfc),
+            (nameof(Dispositivo.UnidadVerificacion), request.UnidadVerificacion),
+            (nameof(Dispositivo.ContrasenaUtd), request.ContrasenaUtd),
+            (nameof(Dispositivo.Latitud), request.Latitud),
+            (nameof(Dispositivo.Longitud), request.Longitud));
+        if (vaciados.Count > 0)
+        {
+            return CampoVacio(vaciados);
+        }
+
         dispositivo.Nsm = request.Nsm;
         dispositivo.Nsue = request.Nsue;
         dispositivo.Nsut = request.Nsut;
@@ -93,8 +135,83 @@ public class DispositivosController : ControllerBase
             return StatusCode(StatusCodes.Status502BadGateway, "El equipo no confirmó la escritura. No se guardó nada.");
         }
 
+        if (camposModificados.Contains(nameof(Dispositivo.Nsut)))
+        {
+            await MoverNombreAprovechamientoAsync(nsutAnterior, dispositivo.Nsut);
+        }
+
         await _db.SaveChangesAsync();
         return NoContent();
+    }
+
+    // Un campo tocado que llega vacío, cuando el equipo sí tiene un valor.
+    // Vacío para la escritura significa "no hay qué escribir"
+    // (SiteConfigModbusIO salta los null): antes se respondía "guardado"
+    // sin tocar la UTD, la pantalla quedaba en blanco y el valor real
+    // reaparecía en la siguiente lectura. Borrar un dato ya capturado casi
+    // siempre es un error (y una Contraseña UTD vacía dejaría el equipo sin
+    // acceso), así que se rechaza. Si el equipo tampoco tiene valor
+    // (UTD de fábrica), no se bloquea nada: ahí no se está borrando nada.
+    private static List<string> CamposQueSeVacian(
+        Dispositivo dispositivo, HashSet<string> camposModificados, params (string Propiedad, object? Nuevo)[] nuevos)
+    {
+        var vaciados = new List<string>();
+        foreach (var (propiedad, nuevo) in nuevos)
+        {
+            if (!camposModificados.Contains(propiedad) || !EstaVacio(nuevo))
+            {
+                continue;
+            }
+
+            var actual = typeof(Dispositivo).GetProperty(propiedad)!.GetValue(dispositivo);
+            if (!EstaVacio(actual))
+            {
+                vaciados.Add(propiedad);
+            }
+        }
+
+        return vaciados;
+    }
+
+    private static bool EstaVacio(object? valor) => valor is null || (valor is string s && string.IsNullOrWhiteSpace(s));
+
+    private ObjectResult CampoVacio(List<string> campos) =>
+        BadRequest(new { motivo = "campo_vacio", campos });
+
+    // Solo después de que el equipo confirmó el nuevo NSUT (arriba): el
+    // nombre pasa al nuevo y deja libre el anterior, que vuelve a mostrar
+    // el genérico. Si el nuevo ya tenía un nombre propio, gana el que se
+    // viene trayendo, que es el que el técnico está viendo en esta sesión.
+    //
+    // Si alguno de los dos es de relleno (vacío, "0000", "N/A"... ver
+    // NsutValido) no se mueve nada: de uno de relleno nunca hay nombre que
+    // traer, y a uno de relleno no se le asigna.
+    private async Task MoverNombreAprovechamientoAsync(string? anteriorLeido, string? nuevoLeido)
+    {
+        var anterior = NsutValido.Llave(anteriorLeido);
+        var nueva = NsutValido.Llave(nuevoLeido);
+        if (anterior is null || nueva is null || anterior == nueva)
+        {
+            return;
+        }
+
+        var origen = await _db.NombresPozo.FindAsync(anterior);
+        if (origen is null)
+        {
+            return;
+        }
+
+        var destino = await _db.NombresPozo.FindAsync(nueva);
+        if (destino is null)
+        {
+            _db.NombresPozo.Add(new NombrePozo { Nsut = nueva, Nombre = origen.Nombre });
+        }
+        else
+        {
+            destino.Nombre = origen.Nombre;
+        }
+
+        _db.NombresPozo.Remove(origen);
     }
 
     // Actualiza la configuración de SMS (pantalla "SMS" del HMI físico):
@@ -102,6 +219,7 @@ public class DispositivosController : ControllerBase
     // mensaje (1 = UV, 3 = prueba). Mismo patrón todo-o-nada que
     // ActualizarDatosSitio.
     [HttpPut("{id:int}/sms")]
+    [RequiereSesion]
     public async Task<IActionResult> ActualizarSms(int id, [FromBody] SmsRequest request)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(id);
@@ -113,6 +231,15 @@ public class DispositivosController : ControllerBase
         // Ver comentario grande en ActualizarDatosSitio sobre por qué esto
         // ya no es un diff contra `dispositivo`.
         var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
+
+        var vaciados = CamposQueSeVacian(dispositivo, camposModificados,
+            (nameof(Dispositivo.SmsNumero), request.Numero),
+            (nameof(Dispositivo.SmsHoraEnvio), request.HoraEnvio),
+            (nameof(Dispositivo.SmsMinutoEnvio), request.MinutoEnvio));
+        if (vaciados.Count > 0)
+        {
+            return CampoVacio(vaciados);
+        }
 
         dispositivo.SmsNumero = request.Numero;
         dispositivo.SmsHoraEnvio = request.HoraEnvio;
@@ -135,6 +262,7 @@ public class DispositivosController : ControllerBase
     // confirmar todavía con hardware real (ver CONTEXTONuevo.md sección
     // 3.4 y SiteRegisterMap.CoilEnvioSms/RegistroSmsTipoMensaje).
     [HttpPost("{id:int}/sms/enviar")]
+    [RequiereSesion]
     public async Task<IActionResult> EnviarSms(int id, [FromBody] EnviarMensajeRequest request)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(id);
@@ -156,6 +284,7 @@ public class DispositivosController : ControllerBase
     // automático y tipo de mensaje. Mismo patrón todo-o-nada que los dos
     // anteriores.
     [HttpPut("{id:int}/ftp")]
+    [RequiereSesion]
     public async Task<IActionResult> ActualizarFtp(int id, [FromBody] FtpRequest request)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(id);
@@ -167,6 +296,18 @@ public class DispositivosController : ControllerBase
         // Ver comentario grande en ActualizarDatosSitio sobre por qué esto
         // ya no es un diff contra `dispositivo`.
         var camposModificados = (request.CamposModificados ?? new List<string>()).ToHashSet();
+
+        var vaciados = CamposQueSeVacian(dispositivo, camposModificados,
+            (nameof(Dispositivo.FtpIpServidor), request.IpServidor),
+            (nameof(Dispositivo.FtpUsuario), request.Usuario),
+            (nameof(Dispositivo.FtpContrasena), request.Contrasena),
+            (nameof(Dispositivo.FtpCarpeta), request.Carpeta),
+            (nameof(Dispositivo.FtpHoraEnvio), request.HoraEnvio),
+            (nameof(Dispositivo.FtpMinutoEnvio), request.MinutoEnvio));
+        if (vaciados.Count > 0)
+        {
+            return CampoVacio(vaciados);
+        }
 
         dispositivo.FtpIpServidor = request.IpServidor;
         dispositivo.FtpUsuario = request.Usuario;
@@ -192,6 +333,7 @@ public class DispositivosController : ControllerBase
     // CONTEXTONuevo.md sección 3.3 y el comentario junto a
     // SiteRegisterMap.CoilEnvioFtp/RegistroFtpTipoMensaje.
     [HttpPost("{id:int}/ftp/enviar")]
+    [RequiereSesion]
     public async Task<IActionResult> EnviarFtp(int id, [FromBody] EnviarMensajeRequest request)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(id);
@@ -274,7 +416,18 @@ public class DispositivosController : ControllerBase
             return NotFound();
         }
 
-        var puertoEncontrado = await _puertoDetector.DetectarAsync(dispositivo.SlaveId, ct);
+        // Con el candado del dispositivo tomado (el sondeo y el latido no
+        // tocan el bus mientras tanto) y la conexión del sondeo cerrada: si
+        // no, el puerto donde SÍ está la UTD lo tiene abierto la propia app,
+        // no se puede volver a abrir para probarlo, y la detección decía "no
+        // encontrado" con la UTD conectada. El próximo ciclo del sondeo lo
+        // vuelve a abrir solo.
+        // Todos, no solo el guardado: puede haber quedado abierto otro COM
+        // (ver CerrarTodasLasConexionesRtu).
+        using var _ = await _connectionFactory.BloquearAsync(dispositivo.Id, ct);
+        _connectionFactory.CerrarTodasLasConexionesRtu();
+
+        var puertoEncontrado = await _puertoDetector.DetectarAsync(dispositivo.SlaveId, dispositivo.PuertoSerial, ct);
         return new DetectarPuertoResponse(puertoEncontrado is not null, puertoEncontrado);
     }
 
@@ -410,6 +563,7 @@ public class DispositivosController : ControllerBase
     // que mover un valor desde el panel HMI físico (Kinco/ICH). Solo estas
     // dos tablas son escribibles en Modbus (funciones 05 y 06).
     [HttpPost("{dispositivoId:int}/registros/{registroId:int}/valor")]
+    [RequiereSesion]
     public async Task<IActionResult> EscribirValor(int dispositivoId, int registroId, [FromBody] EscribirValorRequest request)
     {
         var registro = await _db.RegistrosModbus
@@ -441,6 +595,7 @@ public class DispositivosController : ControllerBase
     // ningún campo. El frontend recién después de esto desbloquea los
     // inputs de Fecha/Hora para editar. Ver IModbusWriter.EntrarModoEdicionFechaHoraAsync.
     [HttpPost("{dispositivoId:int}/fecha-hora/modificar")]
+    [RequiereSesion]
     public async Task<IActionResult> ModificarFechaHora(int dispositivoId)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
@@ -463,6 +618,7 @@ public class DispositivosController : ControllerBase
     // revirtió -- mismo criterio "todo o nada honesto" que el resto de la
     // app (nunca contesta "guardado OK" si en realidad no quedó).
     [HttpPost("{dispositivoId:int}/fecha-hora/guardar")]
+    [RequiereSesion]
     public async Task<IActionResult> GuardarFechaHora(int dispositivoId, [FromBody] GuardarFechaHoraRequest request)
     {
         var dispositivo = await _db.Dispositivos.Include(d => d.Registros).FirstOrDefaultAsync(d => d.Id == dispositivoId);
@@ -523,6 +679,7 @@ public class DispositivosController : ControllerBase
     }
 
     [HttpPost("{dispositivoId:int}/usb/guardar-bitacora")]
+    [RequiereSesion]
     public async Task<IActionResult> GuardarBitacoraUtd(int dispositivoId)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);
@@ -540,6 +697,7 @@ public class DispositivosController : ControllerBase
     }
 
     [HttpPost("{dispositivoId:int}/usb/expulsar")]
+    [RequiereSesion]
     public async Task<IActionResult> ExpulsarUsbUtd(int dispositivoId)
     {
         var dispositivo = await _db.Dispositivos.FindAsync(dispositivoId);

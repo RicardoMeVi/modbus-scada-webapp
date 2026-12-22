@@ -6,6 +6,7 @@ import './i18n'
 import './index.css'
 import App from './App.jsx'
 import { PantallaSitio } from './pages/PantallaSitio.jsx'
+import { RutaConSesion } from './components/RutaConSesion.jsx'
 
 // exceljs (usado para "Exportar reporte") se armó pensando en un bundler
 // que provee `Buffer` como global (Webpack lo hacía solo; Vite no) -- sin
@@ -19,7 +20,7 @@ createRoot(document.getElementById('root')).render(
       <Routes>
         <Route path="/" element={<PantallaSitio />} />
         <Route path="/sitio/:dispositivoId" element={<PantallaSitio />} />
-        <Route path="/panel" element={<App />} />
+        <Route path="/panel" element={<RutaConSesion><App /></RutaConSesion>} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

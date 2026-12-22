@@ -38,7 +38,7 @@ export function FechaHora({ lecturas, conectado }) {
               </div>
 
               <div className="card-body">
-                <FichaFechaHora registros={registros} lecturas={lecturas} />
+                <FichaFechaHora registros={registros} lecturas={lecturas} conectado={conectado} />
               </div>
             </div>
           );

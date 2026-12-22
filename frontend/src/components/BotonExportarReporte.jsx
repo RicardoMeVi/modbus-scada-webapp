@@ -4,6 +4,10 @@ import ExcelJS from "exceljs";
 import { getReporte } from "../api";
 import { Toast } from "./Toast";
 
+// Mismos nombres que usa el backend para decodificar las alarmas (ver
+// DispositivosController.GetAlarmas).
+const REGISTROS_DE_ALARMAS = ["Alarmas", "Alarma IHM"];
+
 // Ícono tal cual el componente de Uiverse.io original (relleno sólido, no
 // el estilo de línea fina del resto de la app) -- se deja inline en vez de
 // sumarlo al sprite compartido (icons.svg) porque es de un estilo visual
@@ -142,8 +146,11 @@ async function armarLibro(reporte, t) {
     { header: t("reporte.unidad"), key: "unidad", width: 12 },
     { header: t("reporte.fechaHora"), key: "fecha", width: 22 },
   ];
+  // "Alarmas" y "Alarma IHM" son registros de bits (ej. 25 = alimentación,
+  // GSM y GPRS con alarma): como número crudo solo confundían, y ya salen
+  // traducidas una por una en la hoja "Alarmas".
   hojaLecturas.addRows(
-    reporte.ultimasLecturas.map((l) => ({
+    reporte.ultimasLecturas.filter((l) => !REGISTROS_DE_ALARMAS.includes(l.nombre)).map((l) => ({
       registro: l.nombre,
       valor: l.valor,
       unidad: l.unidad ?? "",
