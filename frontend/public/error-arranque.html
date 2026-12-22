@@ -33,20 +33,30 @@
   <div class="tarjeta">
     <h1>No se pudo iniciar el panel</h1>
     <p>
-      Puede haber otra instancia de esta aplicación (una versión anterior u
-      otra ventana) usando el mismo puerto. Ciérrala desde el Administrador
-      de tareas y vuelve a abrir esta app.
+      El programa no terminó de arrancar. Cierra esta ventana y vuelve a
+      abrir la app. Si sigue saliendo este mensaje, reinicia la computadora.
     </p>
-    <button onclick="location.href='http://127.0.0.1:5136/'">Reintentar</button>
+    <button onclick="reintentar()">Reintentar</button>
   </div>
   <script>
-    // Reintenta solo en automático cada 3s -- si el conflicto se resuelve
-    // (se cierra la otra instancia) sin que el técnico tenga que tocar nada.
-    setInterval(function () {
-      fetch("http://127.0.0.1:5136/", { mode: "no-cors" })
-        .then(function () { location.href = "http://127.0.0.1:5136/"; })
+    // El puerto lo decide el arranque de la app (src-tauri/src/lib.rs): es
+    // el 5136, o uno libre si otro programa ocupa ese. Solo se entra cuando
+    // responde NUESTRO backend (/api/salud), nunca a otro programa que esté
+    // en el puerto.
+    var base = "http://127.0.0.1:" + (window.__PUERTO_BACKEND__ || 5136);
+
+    function reintentar() {
+      fetch(base + "/api/salud")
+        .then(function (r) { return r.json(); })
+        .then(function (datos) {
+          if (datos && datos.app === "interrogador-portatil") location.href = base + "/";
+        })
         .catch(function () {});
-    }, 3000);
+    }
+
+    // Reintenta solo en automático cada 3s, sin que el técnico tenga que
+    // tocar nada si el backend termina de arrancar.
+    setInterval(reintentar, 3000);
   </script>
 </body>
 </html>

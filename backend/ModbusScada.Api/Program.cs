@@ -232,6 +232,17 @@ app.MapGet("/health", async (AppDbContext db) =>
     await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503));
 
 app.MapControllers();
+
+// Identidad del backend: el arranque de la app (frontend/src-tauri/src/lib.rs)
+// y la pantalla de error-arranque.html lo consultan para confirmar que lo que
+// responde en el puerto es ESTE backend y no otro programa que lo tenga
+// ocupado. Abierto a cualquier origen a propósito: la pantalla de error se
+// sirve desde Tauri (otro origen) y no devuelve nada sensible.
+app.MapGet("/api/salud", (HttpContext contexto) =>
+{
+    contexto.Response.Headers.AccessControlAllowOrigin = "*";
+    return Results.Ok(new { app = "interrogador-portatil" });
+});
 app.MapHub<ModbusHub>("/hubs/modbus");
 app.MapFallbackToFile("index.html", new StaticFileOptions { OnPrepareResponse = NoCachearSinHash });
 

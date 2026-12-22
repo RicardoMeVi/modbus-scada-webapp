@@ -114,7 +114,7 @@
     "carpeta": "Carpeta de almacenamiento",
     "horaEnvioAutomatico": "Hora de envío automático",
     "tipoMensaje": "Tipo de mensaje",
-    "enviarBoton": "Enviar mensaje",
+    "enviarBoton": "Guardar y enviar",
     "esperandoGsmGprs": "Espera a que el Mobicon conecte GSM y GPRS (tarjetas de abajo) antes de enviar.",
     "enviando": "Enviando",
     "completaCampos": "Completa la IP, usuario, contraseña y carpeta para poder guardar.",

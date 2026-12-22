@@ -152,15 +152,11 @@ export function FichaFtp({ dispositivo, conectado }) {
 
   const tipoMensajeValido = campos.tipoMensaje === "1" || campos.tipoMensaje === "3";
 
-  // El envío puntual (botón "Enviar mensaje") usa la IP/usuario/contraseña/
-  // carpeta ya guardados en el equipo, no lo que esté tecleado sin guardar
-  // en el formulario -- sin esto, el botón aparecía con datos recién
-  // escritos (o editados) que todavía no se habían confirmado contra la
-  // UTD, dejando enviar algo que ni siquiera coincide con lo guardado.
-  const configuracionGuardada = ["ipServidor", "usuario", "contrasena", "carpeta"].every(
-    (clave) => !esModificado(clave)
-  );
-  const puedeEnviar = tipoMensajeValido && configuracionGuardada && !hayErrores;
+  // "Guardar y enviar", igual que SMS: si hay cambios sin guardar, primero
+  // se guardan en la UTD y después se envía -- así el envío nunca sale con
+  // datos distintos a los que quedaron en el equipo. Antes el botón solo
+  // aparecía con todo ya guardado, y había que dar "Guardar" aparte.
+  const puedeEnviar = tipoMensajeValido && !hayErrores;
 
   // Mismo criterio que FichaSms: el archivo sale por el Mobicon (GSM/GPRS),
   // así que con esas tarjetas en rojo "orden confirmada" no significa que
@@ -260,10 +256,18 @@ export function FichaFtp({ dispositivo, conectado }) {
   // (27) todavía no se probó con hardware real (ver comentario en
   // SiteRegisterMap.CoilEnvioFtp). El loader ahora cubre la espera real
   // del pulso al equipo, no un tiempo inventado.
-  async function enviarFtp() {
+  async function guardarYEnviar() {
     setEnviando(true);
     setEstado(null);
     try {
+      if (editando) {
+        try {
+          await guardarCampos();
+        } catch {
+          setEstado("error");
+          return;
+        }
+      }
       await enviarFtpApi(dispositivo.id, Number(campos.tipoMensaje));
       setEstado("enviado");
       setCampos((prev) => ({ ...prev, tipoMensaje: "" }));
@@ -277,34 +281,40 @@ export function FichaFtp({ dispositivo, conectado }) {
     }
   }
 
+  // Escritura real contra el equipo, compartida entre "Guardar" y "Guardar
+  // y enviar" (igual que en FichaSms).
+  async function guardarCampos() {
+    await actualizarFtp(dispositivo.id, {
+      ipServidor: campos.ipServidor || null,
+      usuario: campos.usuario || null,
+      contrasena: campos.contrasena || null,
+      carpeta: campos.carpeta || null,
+      horaEnvio: campos.horaEnvio || null,
+      minutoEnvio: campos.minutoEnvio || null,
+      // El tipo de mensaje no se persiste (ver camposDesde): solo sirve
+      // para el envío puntual.
+      tipoMensaje: null,
+      // Le dice al backend exactamente qué reescribir en el equipo -- ver
+      // comentario grande junto a esModificado sobre por qué ya no se
+      // adivina comparando contra la base.
+      camposModificados: [...camposTocados].map((clave) => MAPEO_CAMPOS_BACKEND[clave]).filter(Boolean),
+    });
+    // El backend ya escribió y releyó para confirmar (todo o nada, ver
+    // SiteConfigModbusIO) -- volver a seguir la config del equipo en vez
+    // de seguir mostrando lo recién tipeado, protegiendo ese valor hasta
+    // que el próximo refresco de useDispositivos (10s) lo alcance.
+    ultimoGuardadoRef.current = { ...campos };
+    setEditando(false);
+    setCamposTocados(new Set());
+  }
+
   async function guardar(e) {
     e.preventDefault();
     if (hayErrores) return;
     setGuardando(true);
     try {
-      await actualizarFtp(dispositivo.id, {
-        ipServidor: campos.ipServidor || null,
-        usuario: campos.usuario || null,
-        contrasena: campos.contrasena || null,
-        carpeta: campos.carpeta || null,
-        horaEnvio: campos.horaEnvio || null,
-        minutoEnvio: campos.minutoEnvio || null,
-        // El tipo de mensaje no se persiste (ver camposDesde): solo sirve
-        // para el envío puntual.
-        tipoMensaje: null,
-        // Le dice al backend exactamente qué reescribir en el equipo -- ver
-        // comentario grande junto a esModificado sobre por qué ya no se
-        // adivina comparando contra la base.
-        camposModificados: [...camposTocados].map((clave) => MAPEO_CAMPOS_BACKEND[clave]).filter(Boolean),
-      });
+      await guardarCampos();
       setEstado("ok");
-      // El backend ya escribió y releyó para confirmar (todo o nada, ver
-      // SiteConfigModbusIO) -- volver a seguir la config del equipo en vez
-      // de seguir mostrando lo recién tipeado, protegiendo ese valor hasta
-      // que el próximo refresco de useDispositivos (10s) lo alcance.
-      ultimoGuardadoRef.current = { ...campos };
-      setEditando(false);
-      setCamposTocados(new Set());
     } catch {
       setEstado("error");
     } finally {
@@ -455,7 +465,7 @@ export function FichaFtp({ dispositivo, conectado }) {
                 className="ficha-sitio-guardar"
                 disabled={guardando || !radiosListos || !conectado}
                 title={!radiosListos ? t("ftp.esperandoGsmGprs") : undefined}
-                onClick={enviarFtp}
+                onClick={guardarYEnviar}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m22 2-7 20-4-9-9-4Z" />
